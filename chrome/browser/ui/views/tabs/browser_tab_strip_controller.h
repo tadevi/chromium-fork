@@ -49,7 +49,10 @@ class BrowserTabStripController : public TabStripController,
       delete;
   ~BrowserTabStripController() override;
 
-  void InitFromModel(TabStrip* tabstrip);
+  // A workspace can display a second strip without replacing the model's
+  // primary strip observer or changing its notification order.
+  enum class ModelUI { kPrimary, kSecondary };
+  void InitFromModel(TabStrip* tabstrip, ModelUI ui = ModelUI::kPrimary);
   void Reset();
 
   // TabStripController implementation:

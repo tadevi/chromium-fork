@@ -977,8 +977,12 @@ BrowserWindow* BrowserWindow::FindBrowserWindowWithWebContents(
   // level NativeView.
   if (const auto* widget = views::Widget::GetTopLevelWidgetForNativeView(
           web_contents->GetNativeView())) {
-    return BrowserView::GetBrowserViewForNativeWindow(
-        widget->GetNativeWindow());
+    if (auto* browser_view = BrowserView::GetBrowserViewForNativeWindow(
+            widget->GetNativeWindow())) {
+      return browser_view;
+    }
+    // A workspace WebView can display a tab in a non-BrowserWidget. Its
+    // tab-strip owner remains the authoritative browser for commands.
   }
   const auto* browser =
       GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(web_contents);
@@ -1378,6 +1382,9 @@ float BrowserView::GetTopControlsSlideBehaviorShownRatio() const {
 }
 
 views::Widget* BrowserView::GetWidgetForAnchoring() {
+  if (workspace_toolbar_host_) {
+    return workspace_toolbar_host_->GetWidget();
+  }
 #if BUILDFLAG(IS_MAC)
   if (WindowFeatureController::From(browser())->UsesImmersiveFullscreenMode()) {
     return IsFullscreen() ? overlay_widget_.get() : GetWidget();
@@ -1418,12 +1425,45 @@ void BrowserView::OnVerticalTabStripModeChanged(
   InvalidateLayout();
 }
 
+void BrowserView::SetWorkspaceActivationCallback(
+    base::RepeatingClosure callback) {
+  workspace_activation_callback_ = std::move(callback);
+}
+
+void BrowserView::SetWorkspaceToolbarHost(views::View* host) {
+  if (workspace_toolbar_host_ == host) {
+    return;
+  }
+  if (auto* app_menu = toolbar_button_provider()->GetAppMenuControl()) {
+    app_menu->CloseMenu();
+  }
+  if (workspace_toolbar_host_ && GetLocationBar()) {
+    GetLocationBar()->Revert();
+  }
+  if (auto* extensions = ExtensionsContainer::From(*browser_)) {
+    extensions->CloseExtensionsMenuIfOpen();
+    extensions->HideActivePopup();
+  }
+  auto toolbar = toolbar_->parent()->RemoveChildViewT(toolbar_);
+  workspace_toolbar_host_ = host;
+  if (host) {
+    host->AddChildView(std::move(toolbar));
+    BrowserActiveStateManager::From(browser())->DidBecomeActive();
+  } else {
+    top_container_->AddChildView(std::move(toolbar));
+  }
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // BrowserView, BrowserWindow implementation:
 
 void BrowserView::Show() {
   // Attempts to show closed windows should no-op.
   if (browser_widget_->IsClosed()) {
+    return;
+  }
+  if (workspace_activation_callback_) {
+    workspace_activation_callback_.Run();
     return;
   }
 
@@ -1507,8 +1547,9 @@ void BrowserView::Show() {
 }
 
 void BrowserView::ShowInactive() {
-  // Attempts to show closed windows should no-op.
-  if (browser_widget_->IsClosed() || browser_widget_->IsVisible()) {
+  // A background request adds no native window for workspace owners.
+  if (workspace_activation_callback_ || browser_widget_->IsClosed() ||
+      browser_widget_->IsVisible()) {
     return;
   }
 
@@ -1531,7 +1572,10 @@ void BrowserView::Hide() {
 }
 
 bool BrowserView::IsVisible() const {
-  return browser_widget_->IsVisible();
+  const auto* widget = workspace_toolbar_host_
+                           ? workspace_toolbar_host_->GetWidget()
+                           : browser_widget_.get();
+  return widget && widget->IsVisible();
 }
 
 void BrowserView::SetBounds(const gfx::Rect& bounds) {
@@ -1579,6 +1623,10 @@ void BrowserView::Activate() {
     // to continue.
     return;
   }
+  if (workspace_activation_callback_) {
+    workspace_activation_callback_.Run();
+    return;
+  }
 
   if (auto* manager = InitialWebUIManager::From(browser())) {
     if (manager->RequestDeferShow(base::BindOnce(
@@ -1611,7 +1659,10 @@ void BrowserView::Deactivate() {
 }
 
 bool BrowserView::IsActive() const {
-  return browser_widget_->IsActive();
+  const auto* widget = workspace_toolbar_host_
+                           ? workspace_toolbar_host_->GetWidget()
+                           : browser_widget_.get();
+  return widget && widget->IsActive();
 }
 
 void BrowserView::FlashFrame(bool flash) {
@@ -4168,6 +4219,8 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
   // Permanently suppress layout during teardown to avoid running layout on
   // destroying child views or widgets.
   suppress_layout_for_teardown_ = true;
+  workspace_activation_callback_.Reset();
+  SetWorkspaceToolbarHost(nullptr);
 
   // Destroy any remaining WebContents early on. Doing so may result in
   // calling back to one of the Views/LayoutManagers or supporting classes of

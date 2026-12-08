@@ -131,6 +131,7 @@
 #endif
 
 #if BUILDFLAG(IS_MAC)
+#include "chrome/browser/ui/startup/profile_workspace_spike.h"
 #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
 #endif
 
@@ -1175,6 +1176,21 @@ bool StartupBrowserCreator::ProcessCmdLineImpl(
   bool silent_launch = profile_setup.silent_launch;
   bool can_use_profile = profile_setup.can_use_profile;
   Profile* privacy_safe_profile = profile_setup.privacy_safe_profile;
+
+#if BUILDFLAG(IS_MAC)
+  if (command_line.HasSwitch(profile_workspace_spike::kSwitch)) {
+    if (process_startup != chrome::startup::IsProcessStartup::kYes) {
+      return true;
+    }
+    if (command_line.GetSwitchValuePath(switches::kUserDataDir).empty() ||
+        headless::IsHeadlessMode()) {
+      LOG(ERROR) << "--profile-workspace-spike requires a dedicated "
+                    "--user-data-dir and a graphical session";
+      return false;
+    }
+    return profile_workspace_spike::Start(privacy_safe_profile);
+  }
+#endif
 
 #if !BUILDFLAG(IS_ANDROID)
   // Try to focus an existing window/tab if --focus is present.

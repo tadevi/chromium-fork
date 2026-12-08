@@ -139,9 +139,13 @@ BrowserTabStripController::~BrowserTabStripController() {
   model_->RemoveObserver(this);
 }
 
-void BrowserTabStripController::InitFromModel(TabStrip* tabstrip) {
+void BrowserTabStripController::InitFromModel(TabStrip* tabstrip, ModelUI ui) {
   tabstrip_ = tabstrip;
-  model_->SetTabStripUI(this);
+  if (ui == ModelUI::kPrimary) {
+    model_->SetTabStripUI(this);
+  } else {
+    model_->AddObserver(this);
+  }
 
   // Add all pinned / unpinned tabs regardless of group / split affiliation.
   std::vector<TabStrip::AddTabData> tabs_to_add;

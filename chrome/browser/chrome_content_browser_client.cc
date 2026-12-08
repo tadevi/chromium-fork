@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/rand_util.h"
 #include "base/base_switches.h"
 #include "base/byte_size.h"
 #include "base/check.h"
@@ -887,6 +888,59 @@ BASE_FEATURE(kSeparateRendererAlpfBucket, base::FEATURE_ENABLED_BY_DEFAULT);
 #endif
 
 namespace {
+
+// Passes the profile's fingerprint settings to its renderers. Settings saved in
+// the profile take precedence over the browser's --fingerprint-* switches.
+void AppendFingerprintSwitches(const base::CommandLine& browser_command_line,
+                               content::RenderProcessHost& process,
+                               base::CommandLine* command_line) {
+  PrefService* prefs =
+      Profile::FromBrowserContext(process.GetBrowserContext())->GetPrefs();
+  const base::DictValue& settings =
+      prefs->GetDict(prefs::kFingerprintSettings);
+  const std::optional<bool> enabled = settings.FindBool("enabled");
+  if (!enabled.value_or(
+          browser_command_line.HasSwitch("fingerprint-protection"))) {
+    return;
+  }
+  std::string seed = prefs->GetString(prefs::kFingerprintSeed);
+  if (seed.empty()) {
+    seed = base::NumberToString(base::RandUint64());
+    prefs->SetString(prefs::kFingerprintSeed, seed);
+  }
+  command_line->AppendSwitchASCII("fingerprint-seed", seed);
+
+  if (!enabled) {
+    for (const char* name : {"fingerprint-off", "fingerprint-webgl-vendor",
+                             "fingerprint-webgl-renderer",
+                             "fingerprint-block-webgpu"}) {
+      if (browser_command_line.HasSwitch(name)) {
+        command_line->AppendSwitchASCII(
+            name, browser_command_line.GetSwitchValueASCII(name));
+      }
+    }
+    return;
+  }
+  const auto append_string = [&](const char* key, const char* name) {
+    if (const std::string* value = settings.FindString(key);
+        value && !value->empty()) {
+      command_line->AppendSwitchUTF8(name, *value);
+    }
+  };
+  append_string("off", "fingerprint-off");
+  append_string("vendor", "fingerprint-webgl-vendor");
+  append_string("renderer", "fingerprint-webgl-renderer");
+  if (settings.FindBool("block_webgpu").value_or(false)) {
+    command_line->AppendSwitch("fingerprint-block-webgpu");
+  }
+  for (const auto& [key, name] :
+       {std::pair{"cores", "fingerprint-cores"},
+        std::pair{"memory", "fingerprint-memory"}}) {
+    if (const int value = settings.FindInt(key).value_or(0); value > 0) {
+      command_line->AppendSwitchASCII(name, base::NumberToString(value));
+    }
+  }
+}
 
 const char kAIManagerUserDataKey[] = "ai_manager";
 
@@ -1773,6 +1827,8 @@ void ChromeContentBrowserClient::RegisterLocalStatePrefs(
 void ChromeContentBrowserClient::RegisterProfilePrefs(
     user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(prefs::kDisable3DAPIs, false);
+  registry->RegisterStringPref(prefs::kFingerprintSeed, std::string());
+  registry->RegisterDictionaryPref(prefs::kFingerprintSettings);
   registry->RegisterBooleanPref(prefs::kEnableHyperlinkAuditing, true);
   // Register user prefs for mapping SitePerProcess and IsolateOrigins in
   // user policy in addition to the same named ones in Local State (which are
@@ -3272,6 +3328,7 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
       for (auto& part : extra_parts_) {
         part->AppendExtraRendererCommandLineSwitches(command_line, *process);
       }
+      AppendFingerprintSwitches(browser_command_line, *process, command_line);
     }
 
 #if BUILDFLAG(IS_CHROMEOS)

@@ -4,6 +4,7 @@
 
 #include "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h"
 
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include <stdint.h>
 
 #include <cinttypes>
@@ -1685,6 +1686,16 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
       SkIRect bounds =
           snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
       DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
+    }
+    const SkPixmap pixmap = image_data->GetSkPixmap();
+    if (auto seed = fingerprint::Seed(GetTopExecutionContext(), "canvas");
+        seed && pixmap.info().bytesPerPixel() == 4) {
+      // SAFETY: the pixmap describes computeByteSize() bytes.
+      auto pixels = UNSAFE_BUFFERS(
+          base::span(static_cast<uint8_t*>(pixmap.writable_addr()),
+                     pixmap.computeByteSize()));
+      fingerprint::NoisePixels(*seed, pixels, sx, sy, sw, sh,
+                               pixmap.rowBytes());
     }
   }
 

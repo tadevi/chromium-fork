@@ -25,6 +25,8 @@
 
 #include "third_party/blink/renderer/modules/speech/speech_synthesis.h"
 
+#include "base/hash/hash.h"
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include <tuple>
 
 #include "build/build_config.h"
@@ -85,7 +87,16 @@ SpeechSynthesis::SpeechSynthesis(LocalDOMWindow& window)
 void SpeechSynthesis::OnSetVoiceList(
     Vector<mojom::blink::SpeechSynthesisVoicePtr> mojom_voices) {
   voice_list_.clear();
+  const auto seed = fingerprint::Seed(GetSupplementable(), "voices");
   for (auto& mojom_voice : mojom_voices) {
+    // Hide a seeded eighth of the non-default voices.
+    if (seed && !mojom_voice->is_default &&
+        fingerprint::Mix(*seed,
+                         base::PersistentHash(mojom_voice->name.Utf8())) %
+                8 ==
+            0) {
+      continue;
+    }
     voice_list_.push_back(
         MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mojom_voice)));
   }

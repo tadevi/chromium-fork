@@ -4,7 +4,10 @@
 
 #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
 
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "base/command_line.h"
 #include "base/feature_list.h"
+#include "base/strings/string_number_conversions.h"
 #include "build/build_config.h"
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
@@ -88,9 +91,33 @@ unsigned int NavigatorBase::hardwareConcurrency() const {
   unsigned int hardware_concurrency =
       NavigatorConcurrentHardware::hardwareConcurrency();
 
+  if (auto seed = fingerprint::Seed(GetExecutionContext(), "hardware")) {
+    constexpr unsigned int kCores[] = {4, 6, 8, 10, 12};
+    unsigned int chosen = 0;
+    hardware_concurrency =
+        base::StringToUint(base::CommandLine::ForCurrentProcess()
+                               ->GetSwitchValueASCII("fingerprint-cores"),
+                           &chosen)
+            ? chosen
+            : base::span(kCores)[fingerprint::Mix(*seed, 3) % 5];
+  }
+
   probe::ApplyHardwareConcurrencyOverride(
       probe::ToCoreProbeSink(GetExecutionContext()), hardware_concurrency);
   return hardware_concurrency;
+}
+
+float NavigatorBase::deviceMemory() const {
+  if (auto seed = fingerprint::Seed(GetExecutionContext(), "hardware")) {
+    unsigned int chosen = 0;
+    if (base::StringToUint(base::CommandLine::ForCurrentProcess()
+                               ->GetSwitchValueASCII("fingerprint-memory"),
+                           &chosen)) {
+      return chosen;
+    }
+    return fingerprint::Mix(*seed, 4) % 2 ? 16.0f : 8.0f;
+  }
+  return NavigatorDeviceMemory::deviceMemory();
 }
 
 ExecutionContext* NavigatorBase::GetUAExecutionContext() const {

@@ -25,6 +25,7 @@
 
 #include "third_party/blink/renderer/core/dom/range.h"
 
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include <limits>
 
 #include "base/check.h"
@@ -1671,14 +1672,20 @@ DOMRectList* Range::getClientRects() const {
   Vector<gfx::QuadF> quads;
   GetBorderAndTextQuads(quads);
 
-  return MakeGarbageCollected<DOMRectList>(quads);
+  Vector<gfx::RectF> rects;
+  for (const auto& quad : quads) {
+    rects.push_back(fingerprint::NoiseRect(
+        owner_document_->GetExecutionContext(), quad.BoundingBox()));
+  }
+  return MakeGarbageCollected<DOMRectList>(rects);
 }
 
 DOMRect* Range::getBoundingClientRect() const {
   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
   // impact is understood.
   SyncScrollAttemptHeuristic::DidAccessScrollOffset();
-  return DOMRect::FromRectF(BoundingRect());
+  return DOMRect::FromRectF(fingerprint::NoiseRect(
+      owner_document_->GetExecutionContext(), BoundingRect()));
 }
 
 // TODO(editing-dev): We should make

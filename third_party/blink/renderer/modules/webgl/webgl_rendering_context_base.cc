@@ -25,6 +25,7 @@
 
 #include "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h"
 
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include <inttypes.h>
 
 #include <memory>
@@ -4155,6 +4156,38 @@ void WebGLRenderingContextBase::RecordANGLEImplementation() {
                                 context_type_ == Platform::kWebGL2ContextType));
 }
 
+String WebGLRenderingContextBase::UnmaskedVendor() {
+  const String real(ContextGL()->GetString(GL_VENDOR));
+  if (!fingerprint::Seed(Host()->GetTopExecutionContext(), "webgl-metadata")) {
+    return real;
+  }
+  const String custom = fingerprint::SwitchValue("fingerprint-webgl-vendor");
+  return custom.IsNull() ? real : custom;
+}
+
+String WebGLRenderingContextBase::UnmaskedRenderer() {
+  const String real(ContextGL()->GetString(GL_RENDERER));
+  auto seed =
+      fingerprint::Seed(Host()->GetTopExecutionContext(), "webgl-metadata");
+  if (!seed) {
+    return real;
+  }
+  const String custom = fingerprint::SwitchValue("fingerprint-webgl-renderer");
+  if (!custom.IsNull()) {
+    return custom;
+  }
+#if BUILDFLAG(IS_MAC)
+  // Only claim other Apple silicon, which matches what the GPU can really do.
+  constexpr const char* kChips[] = {"M1", "M2", "M3", "M4", "M4 Pro", "M5"};
+  if (real.contains("Apple M")) {
+    return StrCat({"ANGLE (Apple, ANGLE Metal Renderer: Apple ",
+                   base::span(kChips)[fingerprint::Mix(*seed, 5) % 6],
+                   ", Unspecified Version)"});
+  }
+#endif
+  return real;
+}
+
 ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
                                                     GLenum pname) {
   if (isContextLost())
@@ -4368,8 +4401,7 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        return WebGLAny(script_state,
-                        String(ContextGL()->GetString(GL_RENDERER)));
+        return WebGLAny(script_state, UnmaskedRenderer());
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",
@@ -4377,8 +4409,7 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        return WebGLAny(script_state,
-                        String(ContextGL()->GetString(GL_VENDOR)));
+        return WebGLAny(script_state, UnmaskedVendor());
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",
@@ -5519,6 +5550,17 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
       return;
     }
     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
+  }
+
+  if (auto seed = fingerprint::Seed(Host()->GetTopExecutionContext(),
+                                    "webgl-image");
+      seed && format == GL_RGBA && type == GL_UNSIGNED_BYTE && width > 0 &&
+      height > 0) {
+    // SAFETY: |data| has |buffer_size| bytes, validated above.
+    auto bytes = UNSAFE_BUFFERS(
+        base::span(data, static_cast<size_t>(buffer_size.ValueOrDie())));
+    fingerprint::NoisePixels(*seed, bytes, x, y, width, height,
+                             static_cast<size_t>(width) * 4);
   }
 }
 

@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/command_line.h"
 #include "base/containers/to_vector.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/time/time.h"
@@ -940,11 +941,15 @@ String LocalFrameClientImpl::UserAgent() {
 }
 
 std::optional<UserAgentMetadata> LocalFrameClientImpl::UserAgentMetadata() {
-  bool ua_override_on = web_frame_->Client() &&
-                        !web_frame_->Client()->UserAgentOverride().IsEmpty();
-  std::optional<blink::UserAgentMetadata> user_agent_metadata =
-      ua_override_on ? web_frame_->Client()->UserAgentMetadataOverride()
-                     : Platform::Current()->UserAgentMetadata();
+  std::optional<blink::UserAgentMetadata> user_agent_metadata;
+  if (web_frame_->Client() &&
+      !web_frame_->Client()->UserAgentOverride().IsEmpty()) {
+    user_agent_metadata = web_frame_->Client()->UserAgentMetadataOverride();
+  } else if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
+                 "fingerprint-custom-user-agent")) {
+    // A profile's arbitrary UA string has no corresponding UA client hints.
+    user_agent_metadata = Platform::Current()->UserAgentMetadata();
+  }
 
   Document* document = web_frame_->GetDocument();
   probe::ApplyUserAgentMetadataOverride(probe::ToCoreProbeSink(document),

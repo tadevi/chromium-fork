@@ -5,9 +5,9 @@
 #include "chrome/browser/preloading/preloading_utils.h"
 
 #include "base/feature_list.h"
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
-#include "chrome/common/pref_names.h"
 #include "components/google/core/common/google_util.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
@@ -60,7 +60,7 @@ void AddPrefetchPrivacyHeaders(const PrefService* prefs,
 
   blink::RendererPreferences renderer_prefs;
   if (prefs) {
-    if (prefs->GetBoolean(prefs::kEnableDoNotTrack)) {
+    if (fingerprint_settings::IsDoNotTrackEnabled(*prefs)) {
       headers.SetHeaderIfMissing(blink::kDoNotTrackHeader, "1");
     }
     if (base::FeatureList::IsEnabled(

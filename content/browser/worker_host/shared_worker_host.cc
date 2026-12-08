@@ -41,6 +41,7 @@
 #include "content/browser/worker_host/worker_util.h"
 #include "content/common/features.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/content_browser_client.h"
@@ -641,13 +642,14 @@ void SharedWorkerHost::Start(
   const url::Origin& worker_origin_for_renderer = worker_storage_key.origin();
 
   // Send the CreateSharedWorker message.
+  BrowserContext* browser_context = GetProcessHost()->GetBrowserContext();
   factory_.Bind(std::move(factory));
   factory_->CreateSharedWorker(
       std::move(info), token_, constructor_key_for_renderer,
       worker_origin_for_renderer,
       creator_policy_container_host_->policies().is_web_secure_context,
-      GetContentClient()->browser()->GetUserAgent(),
-      GetContentClient()->browser()->GetUserAgentMetadata(),
+      GetBrowserContextUserAgent(browser_context),
+      GetBrowserContextUserAgentMetadata(browser_context),
       devtools_handle_->pause_on_start(), devtools_handle_->dev_tools_token(),
       std::move(renderer_preferences), std::move(preference_watcher_receiver),
       std::move(content_settings), std::move(container_info),

@@ -12,6 +12,7 @@
 #include "chrome/browser/preloading/prefetch/prefetch_service/prefetch_origin_decider.h"
 #include "chrome/browser/preloading/preloading_features.h"
 #include "chrome/browser/preloading/preloading_prefs.h"
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "components/google/core/common/google_util.h"
@@ -35,6 +36,11 @@ ChromePrefetchServiceDelegate::ChromePrefetchServiceDelegate(
 ChromePrefetchServiceDelegate::~ChromePrefetchServiceDelegate() = default;
 
 std::string ChromePrefetchServiceDelegate::GetAcceptLanguageHeader() {
+  if (auto language =
+          fingerprint_settings::GetLanguageOverride(*profile_->GetPrefs())) {
+    return net::HttpUtil::GenerateAcceptLanguageHeader(
+        net::HttpUtil::ExpandLanguageList(*language));
+  }
   return net::HttpUtil::GenerateAcceptLanguageHeader(
       profile_->GetPrefs()->GetString(language::prefs::kAcceptLanguages));
 }

@@ -28,19 +28,39 @@
 
 #include "third_party/blink/renderer/core/frame/screen.h"
 
+#include "base/command_line.h"
 #include "base/no_destructor.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/string_number_conversions.h"
 #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/event_target_names.h"
+#include "third_party/blink/renderer/core/exported/web_view_impl.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/settings.h"
+#include "third_party/blink/renderer/core/inspector/dev_tools_emulator.h"
 #include "third_party/blink/renderer/core/page/chrome_client.h"
 #include "ui/display/screen_info.h"
 #include "ui/display/screen_infos.h"
 
 namespace blink {
+
+namespace {
+
+int ReadProfileDimension(const char* name) {
+  constexpr int kMaxProfileDimension = 32768;
+  int value;
+  if (!base::StringToInt(
+          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(name),
+          &value) ||
+      value < 1 || value > kMaxProfileDimension) {
+    return 0;
+  }
+  return value;
+}
+
+}  // namespace
 
 Screen::Screen(LocalDOMWindow* window, int64_t display_id)
     : ExecutionContextClient(window), display_id_(display_id) {}
@@ -86,6 +106,24 @@ bool Screen::AreWebExposedScreenPropertiesEqual(
   }
 
   return true;
+}
+
+// static
+gfx::Size Screen::ProfileSizeOverride(LocalFrame& frame) {
+  static const gfx::Size profile_size(
+      ReadProfileDimension("fingerprint-screen-width"),
+      ReadProfileDimension("fingerprint-screen-height"));
+  if (!profile_size.width() && !profile_size.height()) {
+    return profile_size;
+  }
+
+  // Give local DevTools device emulation precedence. Remote local roots receive
+  // ScreenInfos from their embedder without its device emulation state.
+  if (auto* view = frame.GetChromeClient().GetWebView();
+      view && view->GetDevToolsEmulator()->IsDeviceMetricsEnabled()) {
+    return gfx::Size();
+  }
+  return profile_size;
 }
 
 int Screen::height() const {
@@ -176,10 +214,26 @@ gfx::Rect Screen::GetRect(bool available) const {
   LocalFrame* frame = DomWindow()->GetFrame();
   const display::ScreenInfo& screen_info = GetScreenInfo();
   gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
-  if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk())
-    return gfx::ScaleToRoundedRect(rect, screen_info.device_scale_factor);
-  if (frame->GetDocument() && frame->GetDocument()->TextScaleMetaTagPresent()) {
-    return gfx::ScaleToRoundedRect(rect, screen_info.text_scale_multiplier);
+  if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk()) {
+    rect = gfx::ScaleToRoundedRect(rect, screen_info.device_scale_factor);
+  } else if (frame->GetDocument() &&
+             frame->GetDocument()->TextScaleMetaTagPresent()) {
+    rect = gfx::ScaleToRoundedRect(rect, screen_info.text_scale_multiplier);
+  }
+
+  const gfx::Size profile_size = ProfileSizeOverride(*frame);
+  // Apply only to window.screen, not to the window management ScreenDetailed
+  // objects. Override after scaling because configured dimensions are CSS px.
+  if ((profile_size.width() || profile_size.height()) &&
+      this == DomWindow()->screen()) {
+    if (profile_size.width()) {
+      rect.set_x(0);
+      rect.set_width(profile_size.width());
+    }
+    if (profile_size.height()) {
+      rect.set_y(0);
+      rect.set_height(profile_size.height());
+    }
   }
   return rect;
 }

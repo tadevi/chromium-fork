@@ -16,8 +16,10 @@
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/test/metrics/histogram_tester.h"
+#include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
@@ -228,6 +230,41 @@ class ReduceAcceptLanguageBrowserTest : public InProcessBrowserTest {
   ReduceAcceptLanguageTestOptions test_options_;
   std::optional<std::string> last_accept_language_value_;
 };
+
+IN_PROC_BROWSER_TEST_F(ReduceAcceptLanguageBrowserTest,
+                       FingerprintLanguagesAndDoNotTrackRestoreNativeValues) {
+  SetTestOptions({}, {SameOriginRequestUrl()});
+  SetPrefsAcceptLanguage({"fr", "en-US"});
+  PrefService* prefs = browser()->GetProfile()->GetPrefs();
+  prefs->SetBoolean(prefs::kEnableDoNotTrack, true);
+  prefs->SetDict(prefs::kFingerprintSettings, base::DictValue()
+                                                  .Set("enabled", true)
+                                                  .Set("language", "de-DE")
+                                                  .Set("dnt", false));
+
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), SameOriginRequestUrl()));
+  VerifyNavigatorLanguages({"de-DE"});
+  auto* web_contents = browser()->tab_strip_model()->GetActiveWebContents();
+  EXPECT_EQ("de-DE", content::EvalJs(web_contents, "navigator.language"));
+  EXPECT_EQ(true,
+            content::EvalJs(web_contents, "navigator.doNotTrack === null"));
+  EXPECT_EQ("de-DE", content::EvalJs(web_contents, R"JS(
+    new Promise(resolve => {
+      const url = URL.createObjectURL(new Blob(
+          ['postMessage(navigator.languages[0])'], {type: 'text/javascript'}));
+      const worker = new Worker(url);
+      worker.onmessage = event => resolve(event.data);
+    })
+  )JS"));
+
+  prefs->SetDict(prefs::kFingerprintSettings, base::DictValue()
+                                                  .Set("enabled", false)
+                                                  .Set("language", "de-DE")
+                                                  .Set("dnt", false));
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), SameOriginRequestUrl()));
+  VerifyNavigatorLanguages({"fr", "en-US"});
+  EXPECT_EQ("1", content::EvalJs(web_contents, "navigator.doNotTrack"));
+}
 
 // Browser tests verify reduce the total number of Accept-Language.
 class ReduceAcceptLanguageCountBrowserTest

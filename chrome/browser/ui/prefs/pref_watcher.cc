@@ -136,6 +136,10 @@ PrefWatcher::PrefWatcher(Profile* profile) : profile_(profile) {
       &PrefWatcher::UpdateRendererPreferences, base::Unretained(this));
   profile_pref_change_registrar_.Add(language::prefs::kAcceptLanguages,
                                      renderer_callback);
+  profile_pref_change_registrar_.Add(language::prefs::kForcedLanguages,
+                                     renderer_callback);
+  profile_pref_change_registrar_.Add(prefs::kFingerprintSettings,
+                                     renderer_callback);
   profile_pref_change_registrar_.Add(prefs::kEnableReferrers,
                                      renderer_callback);
   profile_pref_change_registrar_.Add(prefs::kEnableEncryptedMedia,

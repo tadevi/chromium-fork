@@ -28,6 +28,7 @@
 #include "content/browser/renderer_host/navigator_delegate.h"
 #include "content/browser/renderer_host/render_view_host_impl.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/client_hints_controller_delegate.h"
 #include "content/public/browser/content_browser_client.h"
@@ -672,6 +673,7 @@ enum class ClientUaHeaderCallType {
 
 // Implementation of UpdateNavigationRequestClientUaHeaders().
 void UpdateNavigationRequestClientUaHeadersImpl(
+    BrowserContext* browser_context,
     ClientHintsControllerDelegate* delegate,
     bool is_ua_override_on,
     FrameTreeNode* ftn_for_web_contents_override,
@@ -681,7 +683,8 @@ void UpdateNavigationRequestClientUaHeadersImpl(
     const ClientHintsExtendedData& data,
     FrameTreeNode* ftn_for_devtools_override) {
   std::optional<blink::UserAgentMetadata> ua_metadata;
-  bool disable_due_to_custom_ua = false;
+  bool disable_due_to_custom_ua =
+      GetBrowserContextUserAgentOverride(browser_context).has_value();
   if (is_ua_override_on) {
     NavigatorDelegate* nav_delegate =
         ftn_for_web_contents_override
@@ -844,8 +847,9 @@ void UpdateNavigationRequestClientUaHeaders(
   // the DevTools UA override logic.
   ClientHintsExtendedData data(origin, frame_tree_node, delegate);
   UpdateNavigationRequestClientUaHeadersImpl(
-      delegate, override_ua, frame_tree_node,
-      ClientUaHeaderCallType::kAfterCreated, headers, {}, data,
+      frame_tree_node->navigator().controller().GetBrowserContext(), delegate,
+      override_ua, frame_tree_node, ClientUaHeaderCallType::kAfterCreated,
+      headers, {}, data,
       /*ftn_for_devtools_override=*/frame_tree_node);
 }
 namespace {
@@ -911,7 +915,7 @@ void AddRequestClientHintsHeaders(
   }
 
   UpdateNavigationRequestClientUaHeadersImpl(
-      delegate, is_ua_override_on, frame_tree_node,
+      context, delegate, is_ua_override_on, frame_tree_node,
       ClientUaHeaderCallType::kDuringCreation, headers, container_policy, data,
       ftn_for_devtools_override);
 

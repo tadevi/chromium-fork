@@ -127,6 +127,7 @@
 #include "content/common/features.h"
 #include "content/common/navigation_params_utils.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/child_process_host.h"
@@ -379,7 +380,8 @@ bool NeedsHTTPOrigin(const std::string& method) {
 // Computes the value that should be set for the User-Agent header, if
 // `user_agent_override` is non-empty, `user_agent_override` is returned as the
 // header value.
-std::string ComputeUserAgentValue(const std::string& user_agent_override) {
+std::string ComputeUserAgentValue(BrowserContext* browser_context,
+                                  const std::string& user_agent_override) {
   if (!user_agent_override.empty()) {
     base::UmaHistogramEnumeration("Navigation.UserAgentStringType",
                                   UserAgentStringType::kOverriden);
@@ -393,7 +395,7 @@ std::string ComputeUserAgentValue(const std::string& user_agent_override) {
           ? UserAgentStringType::kReducedVersion
           : UserAgentStringType::kFullVersion);
 
-  return GetContentClient()->browser()->GetUserAgent();
+  return GetBrowserContextUserAgent(browser_context);
 }
 
 void AddAdditionalRequestHeaders(
@@ -427,8 +429,9 @@ void AddAdditionalRequestHeaders(
   // https://w3c.github.io/webappsec/specs/upgrade/#feature-detect
   headers->SetHeaderIfMissing("Upgrade-Insecure-Requests", "1");
 
-  headers->SetHeaderIfMissing(net::HttpRequestHeaders::kUserAgent,
-                              ComputeUserAgentValue(user_agent_override));
+  headers->SetHeaderIfMissing(
+      net::HttpRequestHeaders::kUserAgent,
+      ComputeUserAgentValue(browser_context, user_agent_override));
 
   if (!render_prefs.enable_referrers) {
     *referrer =
@@ -7024,7 +7027,7 @@ void NavigationRequest::OnRedirectChecksComplete(
     if (!devtools_user_agent_override_) {
       headers_update_params.modified_headers.SetHeader(
           net::HttpRequestHeaders::kUserAgent,
-          ComputeUserAgentValue(GetUserAgentOverride()));
+          ComputeUserAgentValue(browser_context, GetUserAgentOverride()));
     }
   }
 
@@ -11683,8 +11686,9 @@ void NavigationRequest::SetIsOverridingUserAgent(bool override_ua) {
         is_overriding_user_agent(), frame_tree_node_, &headers,
         common_params_->url);
   }
-  headers.SetHeader(net::HttpRequestHeaders::kUserAgent,
-                    ComputeUserAgentValue(GetUserAgentOverride()));
+  headers.SetHeader(
+      net::HttpRequestHeaders::kUserAgent,
+      ComputeUserAgentValue(browser_context, GetUserAgentOverride()));
   begin_params_->headers = headers.ToString();
   // |request_headers_| comes from |begin_params_|. Clear |request_headers_| now
   // so that if |request_headers_| are needed, they will be updated.

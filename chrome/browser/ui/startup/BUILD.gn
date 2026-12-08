@@ -317,6 +317,7 @@ source_set("impl") {
         "//chrome/browser/ui/views/tabs/hovercard",
         "//components/content_settings/core/browser",
         "//components/content_settings/core/common",
+        "//third_party/icu",
         "//ui/base",
         "//ui/color",
         "//ui/events",

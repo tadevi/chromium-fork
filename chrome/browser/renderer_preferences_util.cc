@@ -12,17 +12,17 @@
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/net/convert_explicitly_allowed_network_ports_pref.h"
 #if BUILDFLAG(IS_CHROMEOS)
 #include "chrome/browser/ash/login/demo_mode/demo_session.h"
 #endif
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/pref_names.h"
 #include "components/autofill/core/common/autofill_prefs.h"
-#include "components/language/core/browser/language_prefs.h"
-#include "components/language/core/browser/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/universal_optout/features.h"
 #include "components/universal_optout/prefs.h"
@@ -96,14 +96,6 @@ std::vector<std::string> GetLocalIpsAllowedUrls(
   return ret;
 }
 
-std::string GetLanguageListForProfile(Profile* profile,
-                                      const std::string& language_list) {
-  return language::GetLanguagesWithMaxCount(
-      profile->IsOffTheRecord()
-          ? language::GetIncognitoLanguageList(language_list)
-          : language_list);
-}
-
 }  // namespace
 
 namespace renderer_preferences_util {
@@ -153,7 +145,7 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
       ui::NativeTheme::GetInstanceForNativeUi()->caret_blink_interval();
   prefs->enable_referrers = pref_service->GetBoolean(prefs::kEnableReferrers);
   prefs->enable_do_not_track =
-      pref_service->GetBoolean(prefs::kEnableDoNotTrack);
+      fingerprint_settings::IsDoNotTrackEnabled(*pref_service);
   // TODO(crbug.com/40745270): Clean up kGlobalPrivacyControlForce &
   // kGlobalPrivacyControlDevToolsOverridest.
   if (base::FeatureList::IsEnabled(
@@ -168,7 +160,19 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
 
   prefs->webrtc_ip_handling_policy = blink::ToWebRTCIPHandlingPolicy(
       pref_service->GetString(prefs::kWebRTCIPHandlingPolicy));
+  if (const auto* settings =
+          fingerprint_settings::GetEnabledSettings(*pref_service);
+      settings && pref_service->FindPreference(prefs::kWebRTCIPHandlingPolicy)
+                      ->IsUserModifiable()) {
+    const std::string* policy = settings->FindString("webrtc");
+    if (policy && *policy == blink::kWebRTCIPHandlingDisableNonProxiedUdp) {
+      prefs->webrtc_ip_handling_policy =
+          blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
+    }
+  }
 
+  // Per-URL policies keep their native priority over the profile default.
+  prefs->webrtc_ip_handling_urls.clear();
   for (const base::Value& entry :
        pref_service->GetList(prefs::kWebRTCIPHandlingUrl)) {
     const base::DictValue& dict = entry.GetDict();
@@ -203,8 +207,8 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
                  &prefs->webrtc_udp_min_port, &prefs->webrtc_udp_max_port);
   prefs->webrtc_local_ips_allowed_urls = GetLocalIpsAllowedUrls(
       pref_service->GetList(prefs::kWebRtcLocalIpsAllowedUrls));
-  prefs->accept_languages = GetLanguageListForProfile(
-      profile, pref_service->GetString(language::prefs::kAcceptLanguages));
+  prefs->accept_languages = fingerprint_settings::GetAcceptLanguages(
+      *pref_service, profile->IsOffTheRecord());
 #if !BUILDFLAG(IS_MAC)
   prefs->plugin_fullscreen_allowed =
       pref_service->GetBoolean(prefs::kFullscreenAllowed);

@@ -58,6 +58,7 @@
 #include "content/browser/storage_partition_impl.h"
 #include "content/common/content_navigation_policy.h"
 #include "content/common/features.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/content_browser_client.h"
 #include "content/public/browser/page_navigator.h"
@@ -2943,9 +2944,9 @@ void ServiceWorkerVersion::StartWorkerInternal() {
   params->outside_fetch_client_settings_object =
       outside_fetch_client_settings_object_.Clone();
 
-  ContentBrowserClient* browser_client = GetContentClient()->browser();
-  params->user_agent = browser_client->GetUserAgent();
-  params->ua_metadata = browser_client->GetUserAgentMetadata();
+  BrowserContext* browser_context = context_->wrapper()->browser_context();
+  params->user_agent = GetBrowserContextUserAgent(browser_context);
+  params->ua_metadata = GetBrowserContextUserAgentMetadata(browser_context);
   params->is_installed = IsInstalled(status_);
   params->script_url_to_skip_throttling = updated_script_url_;
   params->main_script_load_params = std::move(main_script_load_params_);

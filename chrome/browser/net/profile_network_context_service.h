@@ -165,12 +165,10 @@ class ProfileNetworkContextService
   // Checks |quic_allowed_|, and disables QUIC if needed.
   void DisableQuicIfNotAllowed();
 
-  // Forwards changes to |pref_accept_language_| to the NetworkContext, after
-  // formatting them as appropriate.
+  // Updates the Accept-Language header for existing network contexts.
   void UpdateAcceptLanguage();
 
-  // Computes appropriate value of Accept-Language header based on
-  // |pref_accept_language_|
+  // Computes the Accept-Language header from the effective language list.
   std::string ComputeAcceptLanguage() const;
 
   void UpdateReferrersEnabled();
@@ -256,7 +254,6 @@ class ProfileNetworkContextService
   std::unique_ptr<ProxyConfigMonitor> proxy_config_monitor_;
 
   BooleanPrefMember quic_allowed_;
-  StringPrefMember pref_accept_language_;
   BooleanPrefMember enable_referrers_;
   PrefChangeRegistrar pref_change_registrar_;
   StringPrefMember profile_key_exchange_compliance_;

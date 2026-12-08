@@ -16,6 +16,7 @@
 #include "third_party/blink/public/platform/task_type.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
+#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -106,6 +107,28 @@ TimeZoneController::~TimeZoneController() = default;
 
 // static
 void TimeZoneController::Init() {
+  const String profile_timezone_id =
+      fingerprint::SwitchValue("fingerprint-timezone");
+  if (!profile_timezone_id.empty()) {
+    // Reject ICU custom GMT offsets; the switch takes an IANA zone ID.
+    icu::UnicodeString canonical_id;
+    UBool is_system_id = false;
+    UErrorCode status = U_ZERO_ERROR;
+    icu::TimeZone::getCanonicalID(
+        icu::UnicodeString(profile_timezone_id.Ascii().data(), -1, US_INV),
+        canonical_id, is_system_id, status);
+    if (U_SUCCESS(status) && is_system_id) {
+      auto& controller = instance();
+      base::AutoLock locker(controller.lock_);
+      // Save the host time zone before replacing ICU's default, even with
+      // lazy host initialization enabled.
+      controller.GetHostTimezoneId();
+      if (SetIcuTimeZoneAndNotifyV8(profile_timezone_id)) {
+        controller.profile_timezone_id_ = profile_timezone_id;
+      }
+    }
+  }
+
   if (base::CommandLine::ForCurrentProcess()->HasSwitch(
           blink::switches::kTopChromeWebUI) &&
       base::FeatureList::IsEnabled(features::kWebUIBypassMojoConnections)) {
@@ -162,8 +185,8 @@ TimeZoneController::SetTimeZoneOverride(const String& timezone_id) {
     return {TimeZoneOverrideStatus::kAlreadyInEffect, nullptr};
   }
 
-  // Only notify if the override and the host are different.
-  if (!CanonicalEquals(timezone_id, instance().GetHostTimezoneId())) {
+  // Only notify if the override differs from the current default.
+  if (!CanonicalEquals(timezone_id, instance().GetDefaultTimezoneId())) {
     if (!SetIcuTimeZoneAndNotifyV8(timezone_id)) {
       VLOG(1) << "Invalid override timezone id: " << timezone_id;
       return {TimeZoneOverrideStatus::kInvalidTimezone, nullptr};
@@ -193,11 +216,9 @@ void TimeZoneController::ClearTimeZoneOverride() {
 
   DCHECK(HasTimeZoneOverride());
 
-  if (!CanonicalEquals(instance().GetHostTimezoneId(),
-                       instance().override_timezone_id_)) {
-    // Restore remembered timezone request.
-    // Only do so if the host timezone is now different.
-    SetIcuTimeZoneAndNotifyV8(instance().GetHostTimezoneId());
+  const String& default_timezone_id = instance().GetDefaultTimezoneId();
+  if (!CanonicalEquals(default_timezone_id, instance().override_timezone_id_)) {
+    SetIcuTimeZoneAndNotifyV8(default_timezone_id);
   }
   instance().override_timezone_id_ = String();
 }
@@ -252,14 +273,19 @@ bool TimeZoneController::SetIcuTimeZoneAndNotifyV8(const String& timezone_id) {
 void TimeZoneController::OnTimeZoneChange(const String& timezone_id) {
   DCHECK(IsMainThread());
 
-  base::AutoLock locker(instance().lock_);
+  base::AutoLock locker(lock_);
 
-  // Remember requested timezone id so we can set it when timezone
-  // override is removed.
-  instance().host_timezone_id_ = timezone_id;
-
-  if (!HasTimeZoneOverride())
+  // Keep tracking the host without displacing a profile or DevTools override.
+  host_timezone_id_ = timezone_id;
+  if (profile_timezone_id_.empty() && !HasTimeZoneOverride()) {
     SetIcuTimeZoneAndNotifyV8(timezone_id);
+  }
+}
+
+const String& TimeZoneController::GetDefaultTimezoneId() {
+  lock_.AssertAcquired();
+  return profile_timezone_id_.empty() ? GetHostTimezoneId()
+                                      : profile_timezone_id_;
 }
 
 const String& TimeZoneController::GetHostTimezoneId() {

@@ -77,6 +77,7 @@ class CORE_EXPORT DevToolsEmulator final
       const mojom::blink::DeviceEmulationCacheBehavior&);
   // Disables emulation.
   void DisableDeviceEmulation();
+  bool IsDeviceMetricsEnabled() const { return device_metrics_enabled_; }
 
   bool ResizeIsDeviceSizeChange();
   void SetTouchEventEmulationEnabled(bool, int max_touch_points);

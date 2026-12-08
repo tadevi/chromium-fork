@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "base/base64.h"
 #include "base/byte_size.h"
@@ -39,6 +40,7 @@
 #include "chrome/browser/domain_reliability/service_factory.h"
 #include "chrome/browser/net/disk_cache_dir_util.h"
 #include "chrome/browser/net/system_network_context_manager.h"
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/signin/signin_util.h"
 #include "chrome/browser/ssl/sct_reporting_service.h"
@@ -66,7 +68,6 @@
 #include "components/embedder_support/switches.h"
 #include "components/enterprise/buildflags/buildflags.h"
 #include "components/enterprise/connectors/core/connectors_prefs.h"
-#include "components/language/core/browser/language_prefs.h"
 #include "components/language/core/browser/pref_names.h"
 #include "components/metrics/metrics_pref_names.h"
 #include "components/metrics/metrics_reporting_choice_service.h"
@@ -75,6 +76,7 @@
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/network_service_instance.h"
 #include "content/public/browser/shared_cors_origin_access_list.h"
@@ -521,10 +523,6 @@ ProfileNetworkContextService::ProfileNetworkContextService(Profile* profile)
                      base::BindRepeating(
                          &ProfileNetworkContextService::DisableQuicIfNotAllowed,
                          base::Unretained(this)));
-  pref_accept_language_.Init(
-      language::prefs::kAcceptLanguages, profile_prefs,
-      base::BindRepeating(&ProfileNetworkContextService::UpdateAcceptLanguage,
-                          base::Unretained(this)));
   enable_referrers_.Init(
       prefs::kEnableReferrers, profile_prefs,
       base::BindRepeating(&ProfileNetworkContextService::UpdateReferrersEnabled,
@@ -548,6 +546,15 @@ ProfileNetworkContextService::ProfileNetworkContextService(Profile* profile)
   HostContentSettingsMapFactory::GetForProfile(profile_)->AddObserver(this);
 
   pref_change_registrar_.Init(profile_prefs);
+  auto update_accept_language =
+      base::BindRepeating(&ProfileNetworkContextService::UpdateAcceptLanguage,
+                          base::Unretained(this));
+  pref_change_registrar_.Add(language::prefs::kAcceptLanguages,
+                             update_accept_language);
+  pref_change_registrar_.Add(language::prefs::kForcedLanguages,
+                             update_accept_language);
+  pref_change_registrar_.Add(prefs::kFingerprintSettings,
+                             update_accept_language);
 
   // When any of the following CT preferences change, we schedule an update
   // to aggregate the actual update using a |ct_policy_update_timer_|.
@@ -706,10 +713,8 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
 }
 
 std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
-  return ComputeAcceptLanguageFromPref(language::GetLanguagesWithMaxCount(
-      profile_->IsOffTheRecord()
-          ? language::GetIncognitoLanguageList(pref_accept_language_.GetValue())
-          : pref_accept_language_.GetValue()));
+  return ComputeAcceptLanguageFromPref(fingerprint_settings::GetAcceptLanguages(
+      *profile_->GetPrefs(), profile_->IsOffTheRecord()));
 }
 
 void ProfileNetworkContextService::UpdateReferrersEnabled() {
@@ -1345,6 +1350,9 @@ void ProfileNetworkContextService::ConfigureNetworkContextParamsInternal(
   g_browser_process->system_network_context_manager()
       ->ConfigureDefaultNetworkContextParams(network_context_params);
 
+  if (auto user_agent = content::GetBrowserContextUserAgentOverride(profile_)) {
+    network_context_params->user_agent = std::move(*user_agent);
+  }
   network_context_params->accept_language = ComputeAcceptLanguage();
   network_context_params->enable_referrers = enable_referrers_.GetValue();
 
@@ -1676,7 +1684,6 @@ void ProfileNetworkContextService::Shutdown() {
 
   pref_change_registrar_.RemoveAll();
   enable_referrers_.Destroy();
-  pref_accept_language_.Destroy();
   quic_allowed_.Destroy();
 
   ssl_config_overlays_.clear();

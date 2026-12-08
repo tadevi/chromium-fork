@@ -4,12 +4,66 @@
 
 #include "chrome/browser/profiles/profile.h"
 
+#include <string>
+#include <utility>
+
+#include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile_testing_helper.h"
+#include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
+#include "components/prefs/pref_service.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 using ProfileTest = testing::Test;
+
+TEST_F(ProfileTest, FingerprintUserAgentIsSampledOncePerProfile) {
+  ProfileTestingHelper helper;
+  helper.SetUp();
+  auto* profile = helper.regular_profile();
+  const std::string user_agent(512, 'a');
+  auto settings = base::DictValue()
+                      .Set("enabled", true)
+                      .Set("user_agent", "  " + user_agent + "  ");
+  profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
+                               std::move(settings));
+  EXPECT_EQ(content::GetBrowserContextUserAgentOverride(profile), user_agent);
+  EXPECT_FALSE(
+      content::GetBrowserContextUserAgentOverride(helper.guest_profile())
+          .has_value());
+
+  profile->GetPrefs()->SetDict(prefs::kFingerprintSettings, base::DictValue());
+  EXPECT_EQ(content::GetBrowserContextUserAgentOverride(profile), user_agent);
+}
+
+TEST_F(ProfileTest, FingerprintUserAgentRequiresProtectionEnabled) {
+  ProfileTestingHelper helper;
+  helper.SetUp();
+  auto* profile = helper.regular_profile();
+  profile->GetPrefs()->SetDict(
+      prefs::kFingerprintSettings,
+      base::DictValue().Set("enabled", false).Set("user_agent", "Custom/1"));
+  EXPECT_FALSE(
+      content::GetBrowserContextUserAgentOverride(profile).has_value());
+
+  profile->GetPrefs()->SetDict(
+      prefs::kFingerprintSettings,
+      base::DictValue().Set("enabled", true).Set("user_agent", "Custom/1"));
+  EXPECT_FALSE(
+      content::GetBrowserContextUserAgentOverride(profile).has_value());
+}
+
+TEST_F(ProfileTest, FingerprintUserAgentRejectsControlCharacters) {
+  ProfileTestingHelper helper;
+  helper.SetUp();
+  auto* profile = helper.regular_profile();
+  profile->GetPrefs()->SetDict(
+      prefs::kFingerprintSettings,
+      base::DictValue().Set("enabled", true).Set("user_agent", "Custom\r\nUA"));
+  EXPECT_FALSE(
+      content::GetBrowserContextUserAgentOverride(profile).has_value());
+}
 
 TEST_F(ProfileTest, AllowsBrowserWindows) {
   ProfileTestingHelper helper;

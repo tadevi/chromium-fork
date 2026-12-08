@@ -14,12 +14,14 @@
 #include "chrome/browser/predictors/prefetch_traffic_annotation.h"
 #include "chrome/browser/predictors/resource_prefetch_predictor.h"
 #include "chrome/browser/preloading/preloading_utils.h"
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/language/core/browser/language_prefs.h"
 #include "components/language/core/browser/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/variations/net/variations_http_headers.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/global_request_id.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/base/isolation_info.h"
@@ -87,21 +89,21 @@ bool IsBannedCrossSiteAuth(const GURL& url,
       url, /*compute_schemefully=*/true);
 }
 
-// Prefetches one subresource URL using NetworkContext::Prefetch. `ua_metadata`
-// needs to be a mutable ref because its methods aren't marked const. This is
-// similar to PrefetchManager::PrefetchUrl(), but makes more effort to precisely
-// predict the exact headers and other fields that the render process will set.
-void PrefetchResource(network::mojom::NetworkContext* network_context,
-                      blink::UserAgentMetadata& ua_metadata,
-                      const std::string& user_agent,
-                      const std::string& accept_language,
-                      const PrefService* prefs,
-                      ResourceType type,
-                      const GURL& page,
-                      const url::Origin& page_origin,
-                      const GURL& url,
-                      network::mojom::RequestDestination destination,
-                      base::UnguessableToken network_restrictions_id) {
+// Prefetches one subresource URL using NetworkContext::Prefetch. This is
+// similar to PrefetchManager::PrefetchUrl(), but makes more effort to predict
+// the exact headers and other fields that the render process will set.
+void PrefetchResource(
+    network::mojom::NetworkContext* network_context,
+    const std::optional<blink::UserAgentMetadata>& ua_metadata,
+    const std::string& user_agent,
+    const std::string& accept_language,
+    const PrefService* prefs,
+    ResourceType type,
+    const GURL& page,
+    const url::Origin& page_origin,
+    const GURL& url,
+    network::mojom::RequestDestination destination,
+    base::UnguessableToken network_restrictions_id) {
   const auto site_for_cookies = net::SiteForCookies::FromUrl(page);
   network::ResourceRequest request;
   request.method = "GET";
@@ -126,13 +128,16 @@ void PrefetchResource(network::mojom::NetworkContext* network_context,
   // TODO(crbug.com/342445996): We either need the predictor to predict client
   // hints headers, or we need the code in //content/browser/client_hints to be
   // refactored so be more general so that it is usable here.
-  headers.SetHeader("sec-ch-ua", ua_metadata.SerializeBrandMajorVersionList());
-  headers.SetHeader("sec-ch-ua-mobile",
-                    SerializeHeaderString(ua_metadata.mobile));
-  headers.SetHeader(
-      "sec-ch-ua-platform",
-      SerializeHeaderString(net::structured_headers::ItemView::string,
-                            ua_metadata.platform));
+  if (ua_metadata) {
+    headers.SetHeader("sec-ch-ua",
+                      ua_metadata->SerializeBrandMajorVersionList());
+    headers.SetHeader("sec-ch-ua-mobile",
+                      SerializeHeaderString(ua_metadata->mobile));
+    headers.SetHeader(
+        "sec-ch-ua-platform",
+        SerializeHeaderString(net::structured_headers::ItemView::string,
+                              ua_metadata->platform));
+  }
   // We shouldn't be prefetching if data saver is enabled, so we should never
   // need to set the "save-data" header.
 
@@ -200,6 +205,11 @@ void PrefetchResource(network::mojom::NetworkContext* network_context,
 }
 
 std::string ComputeAcceptLanguageHeaderValue(const PrefService* prefs) {
+  if (auto language = fingerprint_settings::GetLanguageOverride(*prefs)) {
+    return net::HttpUtil::GenerateAcceptLanguageHeader(
+        net::HttpUtil::ExpandLanguageList(*language));
+  }
+
   // This first bit loads the user's languages from preferences. This is adapted
   // from ProfileNetworkContextService::ComputeAcceptLanguage().
   std::string language_pref = "en";
@@ -246,15 +256,16 @@ void PerformNetworkContextPrefetch(Profile* profile,
   network::mojom::NetworkContext* network_context =
       storage_partition->GetNetworkContext();
   CHECK(network_context);
-  // `ua_metadata` can't be const because we need to call non-const methods on
-  // it.
-  // TODO(crbug.com/342445996): Make it const once the blink::UserAgentMetadata
-  // methods have been made const.
-  blink::UserAgentMetadata ua_metadata =
-      embedder_support::GetUserAgentMetadata();
+  const auto custom_user_agent =
+      content::GetBrowserContextUserAgentOverride(profile);
+  std::optional<blink::UserAgentMetadata> ua_metadata;
+  if (!custom_user_agent) {
+    ua_metadata = embedder_support::GetUserAgentMetadata();
+  }
 
   const PrefService* prefs = profile->GetPrefs();
-  const std::string user_agent = embedder_support::GetUserAgent();
+  const std::string user_agent =
+      custom_user_agent.value_or(embedder_support::GetUserAgent());
   const std::string accept_language = ComputeAcceptLanguageHeaderValue(prefs);
 
   for (const auto& [url, destination, network_restrictions_id, _] : requests) {

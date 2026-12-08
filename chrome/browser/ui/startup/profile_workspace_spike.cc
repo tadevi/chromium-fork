@@ -42,12 +42,13 @@
 #include "chrome/browser/ui/views/tabs/tab_strip.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
-#include "components/prefs/pref_service.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
+#include "components/content_settings/core/common/content_settings_utils.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
+#include "components/prefs/pref_service.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
@@ -370,7 +371,6 @@ class WorkspaceView : public views::View,
       return;
     }
     Profile* profile = owner.browser->GetProfile();
-    // Applies to renderer processes started from now on.
     profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
                                  std::move(result.fingerprint));
     auto* entry = g_browser_process->profile_manager()
@@ -393,25 +393,40 @@ class WorkspaceView : public views::View,
     const std::u16string name = result.name.empty()
                                     ? storage.ChooseNameForNewProfile()
                                     : result.name;
+    if (result.block_sensitive_permissions) {
+      // Don't let the fingerprint location default mask this creation preset.
+      result.fingerprint.Set("location", "block");
+    }
     ProfileManager::CreateMultiProfileAsync(
         name, profiles::GetPlaceholderAvatarIndex(),
         /*is_hidden=*/false,
         base::BindOnce(&WorkspaceView::OnProfileCreated,
-                       weak_factory_.GetWeakPtr(), std::move(result)));
+                       weak_factory_.GetWeakPtr(),
+                       result.block_sensitive_permissions),
+        base::BindOnce(
+            [](base::DictValue fingerprint, Profile* profile) {
+              profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
+                                           std::move(fingerprint));
+            },
+            std::move(result.fingerprint)));
   }
 
-  void OnProfileCreated(ProfileDialogResult result, Profile* profile) {
-    if (profile) {
-      // Saved before the first tab so its renderer already sees them.
-      profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
-                                   std::move(result.fingerprint));
-    }
-    if (profile && result.block_sensitive_permissions) {
+  void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {
+    if (profile && block_sensitive_permissions) {
       auto* settings = HostContentSettingsMapFactory::GetForProfile(profile);
-      for (const auto type : {ContentSettingsType::GEOLOCATION,
-                              ContentSettingsType::MEDIASTREAM_CAMERA,
+      for (const auto type : {ContentSettingsType::MEDIASTREAM_CAMERA,
                               ContentSettingsType::MEDIASTREAM_MIC}) {
         settings->SetDefaultContentSetting(type, CONTENT_SETTING_BLOCK);
+      }
+      const auto geolocation_type =
+          content_settings::GeolocationContentSettingsType();
+      if (geolocation_type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS) {
+        settings->SetDefaultPermissionSetting(
+            geolocation_type, GeolocationSetting{PermissionOption::kDenied,
+                                                 PermissionOption::kDenied});
+      } else {
+        settings->SetDefaultContentSetting(geolocation_type,
+                                           CONTENT_SETTING_BLOCK);
       }
     }
     AttachProfile(profile);

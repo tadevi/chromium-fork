@@ -32,8 +32,8 @@
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "content/browser/screen_orientation/screen_orientation_provider.h"
 #include "content/browser/web_contents/web_contents_impl.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/devtools_agent_host_client.h"
-#include "content/public/common/content_client.h"
 #include "content/public/common/url_constants.h"
 #include "net/http/http_util.h"
 #include "services/device/public/cpp/generic_sensor/sensor_reading.h"
@@ -1004,7 +1004,8 @@ Response EmulationHandler::SetUserAgentOverride(
   Emulation::UserAgentMetadata& ua_metadata = *ua_metadata_override;
   blink::UserAgentMetadata new_ua_metadata;
   blink::UserAgentMetadata default_ua_metadata =
-      GetContentClient()->browser()->GetUserAgentMetadata();
+      GetBrowserContextUserAgentMetadata(host_ ? host_->GetBrowserContext()
+                                               : nullptr);
 
   if (ua_metadata.HasBrands()) {
     for (const auto& bv : *ua_metadata.GetBrands(nullptr)) {

@@ -366,6 +366,7 @@
 #include "content/public/browser/browser_accessibility_state.h"
 #include "content/public/browser/browser_child_process_host.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_main_parts.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -894,8 +895,11 @@ namespace {
 void AppendFingerprintSwitches(const base::CommandLine& browser_command_line,
                                content::RenderProcessHost& process,
                                base::CommandLine* command_line) {
-  PrefService* prefs =
-      Profile::FromBrowserContext(process.GetBrowserContext())->GetPrefs();
+  Profile* profile = Profile::FromBrowserContext(process.GetBrowserContext());
+  if (content::GetBrowserContextUserAgentOverride(profile)) {
+    command_line->AppendSwitch("fingerprint-custom-user-agent");
+  }
+  PrefService* prefs = profile->GetPrefs();
   const base::DictValue& settings =
       prefs->GetDict(prefs::kFingerprintSettings);
   const std::optional<bool> enabled = settings.FindBool("enabled");
@@ -930,6 +934,16 @@ void AppendFingerprintSwitches(const base::CommandLine& browser_command_line,
   append_string("off", "fingerprint-off");
   append_string("vendor", "fingerprint-webgl-vendor");
   append_string("renderer", "fingerprint-webgl-renderer");
+  append_string("timezone", "fingerprint-timezone");
+  const int screen_width = settings.FindInt("screen_width").value_or(0);
+  const int screen_height = settings.FindInt("screen_height").value_or(0);
+  if (screen_width > 0 && screen_width <= 32768 && screen_height > 0 &&
+      screen_height <= 32768) {
+    command_line->AppendSwitchASCII("fingerprint-screen-width",
+                                    base::NumberToString(screen_width));
+    command_line->AppendSwitchASCII("fingerprint-screen-height",
+                                    base::NumberToString(screen_height));
+  }
   if (settings.FindBool("block_webgpu").value_or(false)) {
     command_line->AppendSwitch("fingerprint-block-webgpu");
   }
@@ -7471,7 +7485,7 @@ void ChromeContentBrowserClient::ConfigureNetworkContextParams(
                                            cert_verifier_creation_params);
   } else {
     // Set default params.
-    network_context_params->user_agent = GetUserAgent();
+    network_context_params->user_agent = content::GetBrowserContextUserAgent(context);
     network_context_params->accept_language =
         std::string(GetApplicationLocale().tag_string());
   }

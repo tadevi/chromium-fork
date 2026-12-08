@@ -24,11 +24,13 @@
 #include "base/test/scoped_feature_list.h"
 #include "base/test/simple_test_clock.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/content_settings/cookie_settings_factory.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/content_settings/mock_settings_observer.h"
 #include "chrome/browser/content_settings/one_time_permission_provider.h"
+#include "chrome/common/pref_names.h"
 #include "chrome/common/url_constants.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/client_hints/common/client_hints.h"
@@ -252,6 +254,51 @@ class ScopedMapNoFactoryTester {
 
   ~ScopedMapNoFactoryTester() { map->ShutdownOnUIThread(); }
 };
+
+TEST_F(HostContentSettingsMapTest, FingerprintGeolocationIsOnlyADefault) {
+  TestingProfile profile;
+  PrefService* prefs = profile.GetPrefs();
+  prefs->SetDict(
+      prefs::kFingerprintSettings,
+      base::DictValue().Set("enabled", true).Set("location", "allow"));
+  ScopedMapNoFactoryTester tester(profile);
+  const auto type = content_settings::GeolocationContentSettingsType();
+  const auto as_permission =
+      [type](ContentSetting setting) -> PermissionSetting {
+    if (type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS) {
+      const auto option = content_settings::ToPermissionOption(setting);
+      return GeolocationSetting{option, option};
+    }
+    return setting;
+  };
+  const auto allow = as_permission(CONTENT_SETTING_ALLOW);
+  const auto block = as_permission(CONTENT_SETTING_BLOCK);
+  const auto ask = as_permission(CONTENT_SETTING_ASK);
+  const GURL url("https://test.example");
+
+  // Constructing the map reads the persisted overlay. Later edits to the
+  // browser's native default aren't masked permanently.
+  EXPECT_EQ(allow, tester.map->GetDefaultPermissionSetting(type));
+  tester.map->SetDefaultPermissionSetting(type, block);
+  EXPECT_EQ(allow, tester.map->GetPermissionSetting(url, url, type));
+
+  tester.map->SetPermissionSettingDefaultScope(url, url, type, ask);
+  EXPECT_EQ(ask, tester.map->GetPermissionSetting(url, url, type));
+
+  profile.GetTestingPrefService()->SetManagedPref(
+      prefs::kManagedDefaultGeolocationSetting,
+      std::make_unique<base::Value>(CONTENT_SETTING_BLOCK));
+  EXPECT_EQ(block, tester.map->GetDefaultPermissionSetting(type));
+  EXPECT_EQ(block, tester.map->GetPermissionSetting(url, url, type));
+  profile.GetTestingPrefService()->RemoveManagedPref(
+      prefs::kManagedDefaultGeolocationSetting);
+
+  prefs->SetDict(
+      prefs::kFingerprintSettings,
+      base::DictValue().Set("enabled", false).Set("location", "allow"));
+  EXPECT_EQ(block, tester.map->GetDefaultPermissionSetting(type));
+  EXPECT_EQ(ask, tester.map->GetPermissionSetting(url, url, type));
+}
 
 TEST_F(HostContentSettingsMapTest, DefaultValues) {
   TestingProfile profile;

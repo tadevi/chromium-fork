@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "base/auto_reset.h"
 #include "base/feature_list.h"
@@ -47,6 +48,10 @@
 namespace content_settings {
 
 namespace {
+
+// The embedder may register this dictionary (Chrome does). It is not a
+// default content setting pref and must never be written by this provider.
+constexpr char kFingerprintSettingsPref[] = "privacy.fingerprint";
 
 // These settings are no longer used, and should be deleted on profile startup.
 #if !BUILDFLAG(IS_IOS)
@@ -215,6 +220,13 @@ DefaultProvider::DefaultProvider(PrefService* prefs,
       WebsiteSettingsRegistry::GetInstance();
   for (const WebsiteSettingsInfo* info : *website_settings)
     pref_change_registrar_.Add(info->default_value_pref_name(), callback);
+  if (prefs_->FindPreference(kFingerprintSettingsPref)) {
+    pref_change_registrar_.Add(
+        kFingerprintSettingsPref,
+        base::BindRepeating(&DefaultProvider::UpdateFingerprintGeolocation,
+                            base::Unretained(this)));
+    UpdateFingerprintGeolocation();
+  }
   TRACE_EVENT_END("startup");
 }
 
@@ -267,11 +279,8 @@ std::unique_ptr<RuleIterator> DefaultProvider::GetRuleIterator(
     return nullptr;
 
   base::AutoLock lock(lock_);
-  const auto it = default_settings_.find(content_type);
-  if (it == default_settings_.end()) {
-    NOTREACHED();
-  }
-  return std::make_unique<SingleValueWildcardRuleIterator>(it->second.Clone());
+  return std::make_unique<SingleValueWildcardRuleIterator>(
+      GetEffectiveSetting(content_type).Clone());
 }
 
 std::unique_ptr<Rule> DefaultProvider::GetRule(const GURL& primary_url,
@@ -284,18 +293,14 @@ std::unique_ptr<Rule> DefaultProvider::GetRule(const GURL& primary_url,
   }
 
   base::AutoLock lock(lock_);
-  const auto it = default_settings_.find(content_type);
-  if (it == default_settings_.end()) {
-    NOTREACHED();
-  }
-
-  if (it->second.is_none()) {
+  const base::Value& setting = GetEffectiveSetting(content_type);
+  if (setting.is_none()) {
     return nullptr;
   }
 
   return std::make_unique<Rule>(ContentSettingsPattern::Wildcard(),
                                 ContentSettingsPattern::Wildcard(),
-                                it->second.Clone(), RuleMetaData{});
+                                setting.Clone(), RuleMetaData{});
 }
 
 void DefaultProvider::ClearAllContentSettingsRules(
@@ -312,6 +317,57 @@ void DefaultProvider::ShutdownOnUIThread() {
   RemoveAllObservers();
   pref_change_registrar_.Reset();
   prefs_ = nullptr;
+}
+
+void DefaultProvider::UpdateFingerprintGeolocation() {
+  DCHECK(CalledOnValidThread());
+  const auto& settings = prefs_->GetDict(kFingerprintSettingsPref);
+  const std::string* location = settings.FindBool("enabled").value_or(false)
+                                    ? settings.FindString("location")
+                                    : nullptr;
+  ContentSetting setting = CONTENT_SETTING_DEFAULT;
+  if (location) {
+    if (*location == "ask") {
+      setting = CONTENT_SETTING_ASK;
+    } else if (*location == "allow") {
+      setting = CONTENT_SETTING_ALLOW;
+    } else if (*location == "block") {
+      setting = CONTENT_SETTING_BLOCK;
+    }
+  }
+
+  const ContentSettingsType type = GeolocationContentSettingsType();
+  base::Value value;
+  if (setting != CONTENT_SETTING_DEFAULT) {
+    if (type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS) {
+      const auto option = ToPermissionOption(setting);
+      value = PermissionSettingsRegistry::GetInstance()
+                  ->Get(type)
+                  ->delegate()
+                  .ToValue(GeolocationSetting{option, option});
+    } else {
+      value = ContentSettingToValue(setting);
+    }
+  }
+
+  {
+    base::AutoLock lock(lock_);
+    if (fingerprint_geolocation_ == value) {
+      return;
+    }
+    fingerprint_geolocation_ = std::move(value);
+  }
+  NotifyObservers(ContentSettingsPattern::Wildcard(),
+                  ContentSettingsPattern::Wildcard(), type);
+}
+
+const base::Value& DefaultProvider::GetEffectiveSetting(
+    ContentSettingsType content_type) const {
+  if (!fingerprint_geolocation_.is_none() &&
+      content_type == GeolocationContentSettingsType()) {
+    return fingerprint_geolocation_;
+  }
+  return default_settings_.at(content_type);
 }
 
 void DefaultProvider::ReadDefaultSettings() {

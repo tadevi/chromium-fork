@@ -39,7 +39,10 @@ HttpAuthNtlmMechanism::GenerateRandomProc g_generate_random_proc =
     GenerateRandom;
 
 // static
-HttpAuthNtlmMechanism::HostNameProc g_host_name_proc = GetHostName;
+HttpAuthNtlmMechanism::HostNameProc g_host_name_proc = [] {
+  // Fingerprint protection: never disclose the real machine name.
+  return std::string("WORKSTATION");
+};
 
 template <typename T>
 T SwapOut(T* target, T source) {

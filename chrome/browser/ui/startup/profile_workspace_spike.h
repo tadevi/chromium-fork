@@ -10,9 +10,11 @@ class Profile;
 namespace profile_workspace_spike {
 
 inline constexpr char kSwitch[] = "profile-workspace-spike";
+inline constexpr char kInitializedPref[] = "profile.workspace_initialized";
 
-// Creates a disposable two-profile workspace for the macOS UI experiment.
-// The caller must require an explicit user-data directory.
+// Opens the saved profiles in a single macOS workspace. Seeds a second profile
+// on the first launch if needed. The caller must require an explicit user-data
+// directory.
 bool Start(Profile* first_profile);
 
 }  // namespace profile_workspace_spike

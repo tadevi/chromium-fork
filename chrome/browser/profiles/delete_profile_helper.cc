@@ -4,6 +4,7 @@
 
 #include "chrome/browser/profiles/delete_profile_helper.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -44,6 +45,7 @@
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/signin/public/identity_manager/identity_manager.h"
 #include "components/signin/public/identity_manager/primary_account_mutator.h"
+#include "content/public/browser/download_manager.h"
 
 #if BUILDFLAG(IS_ANDROID)
 #include "chrome/common/chrome_constants.h"
@@ -55,6 +57,18 @@
 #endif
 
 namespace {
+
+bool HasInProgressDownloads(Profile* profile) {
+  if (!profile) {
+    return false;
+  }
+  auto has_downloads = [](Profile* context) {
+    return context->GetDownloadManager()->InProgressCount() != 0;
+  };
+  return has_downloads(profile) ||
+         std::ranges::any_of(profile->GetAllOffTheRecordProfiles(),
+                             has_downloads);
+}
 
 void RecordDeletedProfileStateIfNeeded(ProfileAttributesStorage& storage,
                                        ProfileAttributesEntry& entry) {
@@ -152,15 +166,16 @@ void ProfileCleanedUp(base::Value profile_path_value) {
   FlushLocalStateIfNeeded(local_state);
 }
 
-void PostNukeProfileFromDisk(const base::FilePath& profile_path) {
+void PostNukeProfileFromDisk(const base::FilePath& profile_path,
+                             ProfileDeletionScope scope,
+                             base::Value deletion_entry) {
   base::ThreadPool::PostTask(
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
       base::BindOnce(
-          &NukeProfileFromDisk, profile_path,
-          base::BindOnce(&ProfileCleanedUp,
-                         base::FilePathToValue(profile_path.BaseName()))));
+          &NukeProfileFromDisk, profile_path, scope,
+          base::BindOnce(&ProfileCleanedUp, std::move(deletion_entry))));
 }
 
 // Helper function that deletes entries from the kProfilesLastActive pref list.
@@ -249,8 +264,14 @@ DeleteProfileHelper::~DeleteProfileHelper() = default;
 void DeleteProfileHelper::MaybeScheduleProfileForDeletion(
     const base::FilePath& profile_dir,
     ProfileLoadedCallback callback,
-    ProfileMetrics::ProfileDelete deletion_source) {
+    ProfileMetrics::ProfileDelete deletion_source,
+    ProfileDeletionScope scope) {
   CHECK(profiles::IsMultipleProfilesEnabled());
+  CHECK(BUILDFLAG(IS_MAC) || scope == ProfileDeletionScope::kFull);
+  if (scope == ProfileDeletionScope::kDirectoryOnly &&
+      !profile_manager_->IsAllowedProfilePath(profile_dir)) {
+    return;
+  }
   CHECK(!IsProtectedProfilePath(profile_dir));
 
   // Only profiles known to `ProfileAttributesStorage` can be deleted. Without
@@ -265,7 +286,12 @@ void DeleteProfileHelper::MaybeScheduleProfileForDeletion(
     return;
   }
 
-  if (!ScheduleProfileDirectoryForDeletion(profile_dir)) {
+  Profile* profile = profile_manager_->GetProfileByPath(profile_dir);
+  // Canceling a download can delete its partial file in the user's Downloads
+  // folder. Directory-only deletion must not cancel those downloads.
+  if ((scope == ProfileDeletionScope::kDirectoryOnly &&
+       HasInProgressDownloads(profile)) ||
+      !ScheduleProfileDirectoryForDeletion(profile_dir, scope)) {
     return;
   }
 
@@ -279,16 +305,15 @@ void DeleteProfileHelper::MaybeScheduleProfileForDeletion(
   // (but still exist in BrowserList), which means shutdown may be about to
   // start. `context.browser_keep_alive` ensures shutdown doesn't start.
   DeletionContext context(profile_dir, std::move(callback));
-  Profile* profile = profile_manager_->GetProfileByPath(profile_dir);
   if (profile) {
-    // Cancel all in-progress downloads before deleting the profile to prevent a
-    // "Do you want to exit Google Chrome and cancel the downloads?" prompt
-    // (crbug.com/40348586).
-    if (DownloadCoreService* service =
-            DownloadCoreServiceFactory::GetForBrowserContext(profile)) {
-      service->CancelDownloads(
-          DownloadCoreService::CancelDownloadsTrigger::kProfileDeletion);
-      CHECK_EQ(0, service->BlockingShutdownCount(), base::NotFatalUntil::M162);
+    // Full deletion cancels downloads before opening a window-close prompt.
+    if (scope == ProfileDeletionScope::kFull) {
+      if (auto* service =
+              DownloadCoreServiceFactory::GetForBrowserContext(profile)) {
+        service->CancelDownloads(
+            DownloadCoreService::CancelDownloadsTrigger::kProfileDeletion);
+        CHECK_EQ(0, service->BlockingShutdownCount(), base::NotFatalUntil::M162);
+      }
     }
 
     // Take a `ScopedProfileKeepAlive` for the deletion process to avoid the
@@ -372,8 +397,13 @@ void DeleteProfileHelper::CleanUpEphemeralProfiles() {
   for (const base::FilePath& profile_path : profiles_to_delete) {
     CHECK(!profile_manager_->GetProfileByPath(profile_path),
           base::NotFatalUntil::M162);
-    PostNukeProfileFromDisk(profile_path);
-    DeletePlatformShortcutsForProfile(profile_path);
+    const auto scope = GetProfileDeletionScope(profile_path);
+    if (scope == ProfileDeletionScope::kFull) {
+      PostNukeProfileFromDisk(profile_path, scope,
+                              MakeProfileDeletionEntry(profile_path, scope));
+      DeletePlatformShortcutsForProfile(profile_path);
+    }
+    // CleanUpDeletedProfiles() handles directory-only entries from the journal.
     storage.RemoveProfile(profile_path);
   }
 }
@@ -389,7 +419,13 @@ void DeleteProfileHelper::CleanUpDeletedProfiles() {
       local_state->GetList(prefs::kProfilesDeleted).Clone();
 
   for (base::Value& value : deleted_profiles) {
-    std::optional<base::FilePath> profile_path = base::ValueToFilePath(value);
+    const auto* directory_only =
+        value.is_dict() ? value.GetDict().Find(kDirectoryOnlyProfileDeletion)
+                        : nullptr;
+    const auto scope = directory_only ? ProfileDeletionScope::kDirectoryOnly
+                                      : ProfileDeletionScope::kFull;
+    std::optional<base::FilePath> profile_path =
+        base::ValueToFilePath(directory_only ? *directory_only : value);
     bool is_valid_path = false;
     if (profile_path && !profile_path->IsAbsolute()) {
       profile_path = profile_manager_->user_data_dir().Append(*profile_path);
@@ -401,7 +437,7 @@ void DeleteProfileHelper::CleanUpDeletedProfiles() {
     if (is_valid_path) {
       CHECK(!profile_manager_->GetProfileByPath(*profile_path),
             base::NotFatalUntil::M162);
-      PostNukeProfileFromDisk(*profile_path);
+      PostNukeProfileFromDisk(*profile_path, scope, std::move(value));
     } else {
       LOG(ERROR) << "Found invalid profile path in deleted_profiles: "
                  << (profile_path ? profile_path->AsUTF8Unsafe() : "unknown");
@@ -425,6 +461,14 @@ void DeleteProfileHelper::CleanUpDeletedProfiles() {
 void DeleteProfileHelper::EnsureActiveProfileExistsBeforeDeletion(
     DeletionContext context) {
   context.CheckValid();
+  // A page could have started a download while beforeunload was running.
+  if (GetProfileDeletionScope(context.profile_dir) ==
+          ProfileDeletionScope::kDirectoryOnly &&
+      HasInProgressDownloads(
+          profile_manager_->GetProfileByPath(context.profile_dir))) {
+    CancelProfileDeletion(context.profile_dir);
+    return;
+  }
   // In case we delete non-active profile and current profile is valid, proceed.
   const base::FilePath last_used_profile_path =
       profile_manager_->GetLastUsedProfileDir();
@@ -545,31 +589,27 @@ void DeleteProfileHelper::FinalizeProfileDeletion(
     MarkProfileDirectoryForDeletion(profile_dir);
   }
 
+  const auto scope = GetProfileDeletionScope(profile_dir);
   if (profile) {
     // TODO(estade): Migrate additional code in this block to observe
     // ProfileManager instead of handling shutdown here.
     profile_manager_->NotifyOnProfileMarkedForPermanentDeletion(profile);
 
-    // Sign out from doomed profile to avoid that RemoveBrowsingDataForProfile()
-    // would result in deletions being propagated to the server (and other
-    // devices) via sync.
-    DisableSyncForProfileDeletion(profile);
-
-    // The Profile Data doesn't get wiped until Chrome closes. Since we promised
-    // that the user's data would be removed, do so immediately.
-    //
-    // With DestroyProfileOnBrowserClose, this adds a KeepAlive. So the Profile*
-    // only gets deleted *after* browsing data is removed. This also clears some
-    // keepalives in the process, e.g. due to background extensions getting
-    // uninstalled.
-    profiles::RemoveBrowsingDataForProfile(profile_dir);
+    if (scope == ProfileDeletionScope::kFull) {
+      // Prevent the immediate browsing-data wipe from propagating via sync.
+      // The directory-only path relies on teardown and disk deletion instead;
+      // the browsing-data remover also touches services outside the profile.
+      DisableSyncForProfileDeletion(profile);
+      profiles::RemoveBrowsingDataForProfile(profile_dir);
+    }
 
     // Clean-up pref data that won't be cleaned up by deleting the profile dir.
     profile->GetPrefs()->OnStoreDeletionFromDisk();
   } else {
     // We failed to load the profile (or skipped loading an unloaded profile),
     // so it is safe to delete its directory from disk immediately.
-    PostNukeProfileFromDisk(profile_dir);
+    PostNukeProfileFromDisk(profile_dir, scope,
+                            MakeProfileDeletionEntry(profile_dir, scope));
   }
 
   // TODO(crbug.com/581791485): On Android, also delete per-profile state stored

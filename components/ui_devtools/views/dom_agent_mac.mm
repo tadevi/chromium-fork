@@ -6,7 +6,7 @@
 
 #import <AppKit/AppKit.h>
 
-#include <algorithm>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "components/ui_devtools/views/widget_element.h"
@@ -51,7 +51,7 @@ std::vector<UIElement*> DOMAgentMac::CreateChildrenForRoot() {
 
 void DOMAgentMac::OnWidgetDestroying(views::Widget* widget) {
   widget->RemoveObserver(this);
-  roots_.erase(std::ranges::find(roots_, widget), roots_.end());
+  std::erase(roots_, widget);
 }
 
 void DOMAgentMac::OnNativeWidgetAdded(views::NativeWidgetMac* native_widget) {

@@ -17,6 +17,7 @@
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/extensions/extension_service.h"
+#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/shell_integration.h"
@@ -108,7 +109,9 @@ void AppShortcutManager::OnExtensionUninstalled(
 
 void AppShortcutManager::OnProfileWillBeRemoved(
     const base::FilePath& profile_path) {
-  if (profile_path != profile_->GetPath() || g_suppress_shortcuts_for_testing) {
+  if (profile_path != profile_->GetPath() || g_suppress_shortcuts_for_testing ||
+      GetProfileDeletionScope(profile_path) ==
+          ProfileDeletionScope::kDirectoryOnly) {
     return;
   }
 

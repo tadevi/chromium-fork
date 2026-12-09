@@ -4199,16 +4199,9 @@ void MenuController::SelectByChar(char16_t character) {
   if (!item->SubmenuIsShowing()) {
     item = item->GetParentMenuItem();
   }
-  // TODO(crbug.com/589232693): CHECK-exclusion: Convert to a CHECK once we are
-  // confident it won't be triggered.
-  DCHECK(item);
-  DCHECK(item->HasSubmenu());
-  DCHECK(item->GetSubmenu());
-
-  if (!item) {
-    return;
-  }
-  if (item->GetSubmenu()->GetMenuItems().empty()) {
+  // A native key event can arrive before the root submenu is shown or while
+  // it is being dismissed. There is no menu to search in that transition.
+  if (!item || !item->GetSubmenu() || item->GetSubmenu()->GetMenuItems().empty()) {
     return;
   }
 

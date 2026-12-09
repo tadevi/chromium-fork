@@ -14,12 +14,15 @@
 #include "components/ui_devtools/ui_element_delegate.h"
 #include "components/ui_devtools/views/devtools_event_util.h"
 #include "components/ui_devtools/views/element_utility.h"
+#include "ui/accessibility/ax_action_data.h"
 #include "ui/base/interaction/element_tracker.h"
 #include "ui/base/metadata/base_type_conversion.h"
 #include "ui/base/metadata/metadata_types.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
+#include "ui/views/controls/menu/menu_controller.h"
+#include "ui/views/controls/menu/menu_item_view.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/interaction/element_tracker_views.h"
 #include "ui/views/layout/box_layout_view.h"
@@ -235,6 +238,22 @@ bool ViewElement::DispatchKeyEvent(protocol::DOM::KeyEvent* event) {
       return false;
     }
   } else {
+    // Native menu keystrokes go through the menu controller, not an individual
+    // item's OnKeyEvent. For Enter directed at a specific menu row, use the same
+    // select-and-activate path as the row's accessibility default action.
+    if (key_event.type() == ui::EventType::kKeyPressed &&
+        key_event.key_code() == ui::VKEY_RETURN) {
+      if (auto* item = views::AsViewClass<views::MenuItemView>(view_.get())) {
+        auto* controller = item->GetMenuController();
+        if (!item->IsDrawn() || !item->GetEnabledInViewsSubtree() ||
+            !controller || !controller->CanProcessInputEvents()) {
+          return false;
+        }
+        ui::AXActionData action;
+        action.action = ax::mojom::Action::kDoDefault;
+        return item->HandleAccessibleAction(action);
+      }
+    }
     view_->OnKeyEvent(&key_event);
   }
   return true;

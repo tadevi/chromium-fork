@@ -1110,6 +1110,10 @@ void StartupBrowserCreator::RegisterLocalStatePrefs(
 #endif
   registry->RegisterBooleanPref(prefs::kSuppressUnsupportedOSWarning, false);
   registry->RegisterBooleanPref(prefs::kWasRestarted, false);
+#if BUILDFLAG(IS_MAC)
+  registry->RegisterBooleanPref(profile_workspace_spike::kInitializedPref,
+                                false);
+#endif
 #if !BUILDFLAG(IS_CHROMEOS)
   registry->RegisterDictionaryPref(prefs::kPreSmartRestartProfileCounts);
 #endif
@@ -1849,6 +1853,43 @@ StartupProfilePathInfo GetStartupProfilePath(
   }
 
 #if BUILDFLAG(IS_MAC)
+  if (command_line.HasSwitch(profile_workspace_spike::kSwitch) &&
+      !command_line.GetSwitchValuePath(switches::kUserDataDir).empty()) {
+    // An old launcher pointing at a deleted profile must not recreate it or
+    // race Chromium's deferred disk cleanup. Early startup may have already
+    // copied --profile-directory into the last-used profile pref.
+    const bool initialized = g_browser_process->local_state()->GetBoolean(
+        profile_workspace_spike::kInitializedPref);
+    auto& storage = profile_manager->GetProfileAttributesStorage();
+    const auto is_saved = [](const ProfileAttributesEntry* entry) {
+      return entry && !entry->IsOmitted() && !entry->IsEphemeral();
+    };
+    if (!command_line_profile_directory.empty() &&
+        !command_line_profile_directory.IsAbsolute() &&
+        command_line_profile_directory ==
+            command_line_profile_directory.BaseName()) {
+      const auto requested =
+          user_data_dir.Append(command_line_profile_directory);
+      if (profile_manager->IsAllowedProfilePath(requested) &&
+          (!initialized ||
+           is_saved(storage.GetProfileAttributesWithPath(requested)))) {
+        return {.path = requested, .mode = StartupProfileMode::kBrowserWindow};
+      }
+    }
+    const auto last_used = profile_manager->GetLastUsedProfileDir();
+    if (!initialized ||
+        is_saved(storage.GetProfileAttributesWithPath(last_used))) {
+      return {.path = last_used, .mode = StartupProfileMode::kBrowserWindow};
+    }
+    for (const auto* entry : storage.GetAllProfilesAttributesSortedForDisplay()) {
+      if (is_saved(entry)) {
+        profiles::SetLastUsedProfile(entry->GetPath().BaseName());
+        return {.path = entry->GetPath(), .mode = StartupProfileMode::kBrowserWindow};
+      }
+    }
+    return {.path = last_used, .mode = StartupProfileMode::kBrowserWindow};
+  }
+
   // On Mac OS, when an app shim fails to dlopen chrome, the app shim falls back
   // to trying to launch chrome passing its app-id on the command line. In this
   // situation, the profile directory passed on the command line could be an

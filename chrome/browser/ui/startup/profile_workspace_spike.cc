@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,22 +15,29 @@
 
 #include "base/check_op.h"
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/i18n/rtl.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/profiles/delete_profile_helper.h"
+#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profiles_state.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
@@ -60,8 +68,12 @@
 #include "content/public/browser/web_contents.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
+#include "ui/base/menu_source_utils.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/models/list_selection_model.h"
+#include "ui/base/mojom/dialog_button.mojom.h"
+#include "ui/base/mojom/ui_base_types.mojom-shared.h"
 #include "ui/base/ui_base_types.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
@@ -76,9 +88,11 @@
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/md_text_button.h"
+#include "ui/views/controls/label.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
@@ -87,9 +101,11 @@
 #include "ui/views/paint_info.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/view_utils.h"
 #include "ui/views/widget/scoped_widget.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
+#include "ui/views/window/dialog_delegate.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -117,8 +133,8 @@ BrowserWindowInterface* CreateOwner(Profile& profile, int initial_tabs = 1) {
   return browser;
 }
 
-// The visible strip mirrors its owner's tabs. Drag and menu commands that can
-// create or move windows still require a BrowserWidget, so leave them off.
+// Stock drag and menu actions can create windows or detach WebContents. The
+// workspace instead handles reorder-only mouse drags in WorkspaceTabStrip.
 class WorkspaceTabStripController : public BrowserTabStripController {
  public:
   WorkspaceTabStripController(TabStripModel* model, BrowserView* browser_view)
@@ -128,6 +144,167 @@ class WorkspaceTabStripController : public BrowserTabStripController {
   void ShowContextMenuForTab(Tab*,
                              const gfx::Point&,
                              ui::mojom::MenuSourceType) override {}
+};
+
+class WorkspaceTabStrip : public TabStrip {
+ public:
+  WorkspaceTabStrip(std::unique_ptr<TabStripController> controller,
+                    TabStripModel* model,
+                    base::RepeatingClosure activate)
+      : TabStrip(std::move(controller), nullptr),
+        model_(model),
+        activate_(std::move(activate)) {}
+
+  void SelectTab(Tab* tab, const ui::Event& event) override {
+    // Tab normally selects on mouse down and again on mouse up. Delay plain
+    // clicks until mouse up so a refused drag doesn't even switch profiles or
+    // change the selected tab.
+    if (IsPlainLeftPress(event)) {
+      return;
+    }
+    activate_.Run();
+    TabStrip::SelectTab(tab, event);
+  }
+
+  void MaybeStartDrag(TabSlotView* source,
+                      const ui::LocatedEvent& event,
+                      ui::ListSelectionModel original_selection) override {
+    if (auto* tab = views::AsViewClass<Tab>(source);
+        tab && IsPlainLeftPress(event)) {
+      drag_.emplace(tab->tab_handle(), PointInStrip(source, event));
+    }
+  }
+
+  Liveness ContinueDrag(views::View* view,
+                        const ui::LocatedEvent& event) override {
+    if (drag_) {
+      const gfx::Point point = PointInStrip(view, event);
+      drag_->started |= ExceededDragThreshold(point - drag_->origin);
+      if (drag_->started) {
+        UpdateDropTarget(point);
+      }
+    }
+    return Liveness::kAlive;
+  }
+
+  void OnMouseEventInTab(views::View* source,
+                         const ui::MouseEvent& event) override {
+    TabStrip::OnMouseEventInTab(source, event);
+    if (drag_ && drag_->started &&
+        event.type() == ui::EventType::kMouseReleased) {
+      UpdateDropTarget(PointInStrip(source, event));
+    }
+  }
+
+  bool EndDrag(EndDragReason reason) override {
+    auto drag = std::exchange(drag_, std::nullopt);
+    if (!drag || !drag->started) {
+      return false;
+    }
+    SchedulePaint();
+    if (reason == EndDragReason::kComplete && drag->target) {
+      const int from = model_->GetIndexOfTab(drag->source);
+      const int to = model_->GetIndexOfTab(*drag->target);
+      if (from != to && model_->ContainsIndex(from) &&
+          model_->ContainsIndex(to)) {
+        // Move within this one model. No detach/attach, no new Browser, and no
+        // way for the target to belong to another BrowserContext.
+        model_->MoveWebContentsAt(from, to, /*select_after_move=*/true);
+        // As with inserts and removals, settle the secondary strip before the
+        // workspace measures it. Its geometry must not depend on an animation
+        // frame from the compositor when committing the drop.
+        StopAnimating();
+        InvalidateLayout();
+        activate_.Run();
+      }
+    }
+    return true;  // Don't treat a refused drop as a tab click.
+  }
+
+  void PaintChildren(const views::PaintInfo& paint_info) override {
+    TabStrip::PaintChildren(paint_info);
+    if (!drag_ || !drag_->target) {
+      return;
+    }
+    const int from = model_->GetIndexOfTab(drag_->source);
+    const int to = model_->GetIndexOfTab(*drag_->target);
+    if (!IsValidModelIndex(from) || !IsValidModelIndex(to)) {
+      return;
+    }
+    const gfx::Rect target =
+        ConvertRectToTarget(tab_at(to), this, tab_at(to)->GetLocalBounds());
+    const bool right_edge = (to > from) != base::i18n::IsRTL();
+    const int x = right_edge ? target.right() - 2 : target.x();
+    ui::PaintRecorder recorder(paint_info.context(),
+                               paint_info.paint_recording_size(),
+                               paint_info.paint_recording_scale_x(),
+                               paint_info.paint_recording_scale_y(), nullptr);
+    recorder.canvas()->FillRect(
+        gfx::Rect(x, target.y() + 4, 2, target.height() - 8),
+        GetColorProvider()->GetColor(ui::kColorSysPrimary));
+  }
+
+ private:
+  struct Drag {
+    tabs::TabHandle source;
+    gfx::Point origin;
+    bool started = false;
+    std::optional<tabs::TabHandle> target = std::nullopt;
+  };
+
+  static bool IsPlainLeftPress(const ui::Event& event) {
+    return event.type() == ui::EventType::kMousePressed &&
+           event.AsMouseEvent()->IsOnlyLeftMouseButton() &&
+           !(event.flags() &
+             (ui::EF_SHIFT_DOWN | ui::EF_COMMAND_DOWN | ui::EF_CONTROL_DOWN |
+              ui::EF_ALT_DOWN | ui::EF_FROM_TOUCH));
+  }
+
+  gfx::Point PointInStrip(views::View* source, const ui::LocatedEvent& event) {
+    gfx::Point point = event.location();
+    ConvertPointToTarget(source, this, &point);
+    return point;
+  }
+
+  void UpdateDropTarget(const gfx::Point& point) {
+    std::optional<tabs::TabHandle> target;
+    const int from = model_->GetIndexOfTab(drag_->source);
+    // Only consider rendered tabs in this strip. Native event hit testing
+    // also considers tab overlap and interactive children (like close
+    // buttons); a drop should use the visible tab bounds instead.
+    if (model_->ContainsIndex(from) && GetLocalBounds().Contains(point) &&
+        !model_->GetSplitForTab(from)) {
+      int nearest = -1;
+      int distance = width();
+      for (int i = 0; i < GetTabCount(); ++i) {
+        const auto* tab = tab_at(i);
+        if (!tab->GetVisible() || tab->closing()) {
+          continue;
+        }
+        const gfx::Rect bounds =
+            ConvertRectToTarget(tab, this, tab->GetLocalBounds());
+        const int offset = std::abs(bounds.CenterPoint().x() - point.x());
+        if (bounds.Contains(point) && offset < distance) {
+          nearest = i;
+          distance = offset;
+        }
+      }
+      if (nearest != from && model_->ContainsIndex(nearest) &&
+          model_->IsTabPinned(from) == model_->IsTabPinned(nearest) &&
+          model_->GetTabGroupForTab(from) == model_->GetTabGroupForTab(nearest) &&
+          !model_->GetSplitForTab(nearest)) {
+        target = tab_at(nearest)->tab_handle();
+      }
+    }
+    if (drag_->target != target) {
+      drag_->target = target;
+      SchedulePaint();
+    }
+  }
+
+  const raw_ptr<TabStripModel> model_;
+  base::RepeatingClosure activate_;
+  std::optional<Drag> drag_;
 };
 
 constexpr auto kShrinkToMinimum = views::MinimumFlexSizeRule::kScaleToMinimum;
@@ -158,9 +335,8 @@ class ProfileGroupView : public views::View {
  public:
   ProfileGroupView(const std::u16string& label,
                    ui::ColorId accent,
-                   base::RepeatingClosure activate,
                    base::RepeatingClosure open_tab)
-      : activate_(std::move(activate)), accent_(accent) {
+      : accent_(accent) {
     auto* layout = SetLayoutManager(std::make_unique<views::FlexLayout>());
     layout->SetCrossAxisAlignment(views::LayoutAlignment::kCenter)
         .SetMinimumCrossAxisSize(
@@ -182,12 +358,6 @@ class ProfileGroupView : public views::View {
     SetLabel(label);
   }
 
-  ~ProfileGroupView() override {
-    if (tab_strip_) {
-      tab_strip_->RemovePreTargetHandler(this);
-    }
-  }
-
   TabStrip* SetTabStrip(std::unique_ptr<TabStrip> tab_strip) {
     CHECK(!tab_strip_);
     tab_strip_ = AddChildViewAt(std::move(tab_strip), 1);
@@ -195,7 +365,6 @@ class ProfileGroupView : public views::View {
         views::kFlexBehaviorKey,
         views::FlexSpecification(views::LayoutOrientation::kHorizontal,
                                  kShrinkToMinimum));
-    tab_strip_->AddPreTargetHandler(this);
     chip_->GetViewAccessibility().SetIsExpanded();
     return tab_strip_;
   }
@@ -227,6 +396,8 @@ class ProfileGroupView : public views::View {
     }
   }
 
+  bool GetActive() const { return active_; }
+
   void SetExpanded(bool expanded) {
     if (tab_strip_->GetVisible() == expanded) {
       return;
@@ -246,14 +417,6 @@ class ProfileGroupView : public views::View {
   void OnThemeChanged() override {
     views::View::OnThemeChanged();
     UpdateChipColors();
-  }
-
-  void OnMouseEvent(ui::MouseEvent* event) override {
-    if (event->type() == ui::EventType::kMousePressed &&
-        event->IsOnlyLeftMouseButton()) {
-      activate_.Run();
-    }
-    views::View::OnMouseEvent(event);
   }
 
   void PaintChildren(const views::PaintInfo& paint_info) override {
@@ -310,7 +473,6 @@ class ProfileGroupView : public views::View {
         GetColorProvider()->GetColor(accent_)));
   }
 
-  base::RepeatingClosure activate_;
   ui::ColorId accent_;
   bool active_ = false;
   raw_ptr<views::MdTextButton> chip_ = nullptr;
@@ -319,6 +481,7 @@ class ProfileGroupView : public views::View {
 };
 
 BEGIN_METADATA(ProfileGroupView)
+ADD_READONLY_PROPERTY_METADATA(bool, Active)
 END_METADATA
 
 class WorkspaceView : public views::View,
@@ -327,9 +490,11 @@ class WorkspaceView : public views::View,
  public:
   WorkspaceView(BrowserWindowInterface* first, BrowserWindowInterface* second)
       : owners_{{first, first->GetTabStripModel(),
-                 ProfileLabel(*first->GetProfile())},
-                {second, second->GetTabStripModel(),
-                 ProfileLabel(*second->GetProfile())}} {
+                 ProfileLabel(*first->GetProfile())}} {
+    if (second) {
+      owners_.push_back({second, second->GetTabStripModel(),
+                         ProfileLabel(*second->GetProfile())});
+    }
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical));
     strip_ = AddChildView(std::make_unique<views::View>());
@@ -420,7 +585,24 @@ class WorkspaceView : public views::View,
     QueueUpdate();
   }
 
+  bool IsCommandIdEnabled(int command_id) const override {
+    if (command_id != kDeleteProfileCommand) {
+      return true;
+    }
+    auto* browser = owners_[owner_index_].browser.get();
+    return browser && CanDeleteProfile(browser->GetProfile()->GetPath());
+  }
+
   void ExecuteCommand(int command_id, int event_flags) override {
+    if (command_id == kDeleteProfileCommand) {
+      if (const auto* browser = owners_[owner_index_].browser.get()) {
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE, base::BindOnce(&WorkspaceView::ConfirmDeleteProfile,
+                                      weak_factory_.GetWeakPtr(),
+                                      browser->GetProfile()->GetPath()));
+      }
+      return;
+    }
     if (command_id == kCreateProfileCommand) {
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE, base::BindOnce(&WorkspaceView::ShowNewProfileDialog,
@@ -503,7 +685,7 @@ class WorkspaceView : public views::View,
             return owner.browser &&
                    owner.browser->GetProfile()->GetPath() == entry->GetPath();
           });
-      if (!entry->IsOmitted() && !open) {
+      if (IsSavedProfile(entry) && !open) {
         startup_paths_.push_back(entry->GetPath());
       }
     }
@@ -518,13 +700,10 @@ class WorkspaceView : public views::View,
     const base::FilePath path = startup_paths_.back();
     startup_paths_.pop_back();
     profile_loading_ = true;
-    if (!g_browser_process->profile_manager()->LoadProfileByPath(
-            path, /*incognito=*/false,
-            base::BindOnce(&WorkspaceView::AttachStartupProfile,
-                           weak_factory_.GetWeakPtr()))) {
-      profile_loading_ = false;
-      OpenNextStartupProfile();
-    }
+    g_browser_process->profile_manager()->LoadProfileByPath(
+        path, /*incognito=*/false,
+        base::BindOnce(&WorkspaceView::AttachStartupProfile,
+                       weak_factory_.GetWeakPtr()));
   }
 
   void AttachStartupProfile(Profile* profile) {
@@ -537,9 +716,10 @@ class WorkspaceView : public views::View,
   static constexpr int kLanguageSettingsCommand = 3;
   static constexpr int kSiteSettingsCommand = 4;
   static constexpr int kPrivacySettingsCommand = 5;
+  static constexpr int kDeleteProfileCommand = 6;
   static constexpr int kFirstProfileCommand = 100;
 
-  void ShowProfileMenu() {
+  void ShowProfileMenu(const ui::Event& event) {
     if (profile_menu_runner_ && profile_menu_runner_->IsRunning()) {
       return;
     }
@@ -547,6 +727,7 @@ class WorkspaceView : public views::View,
     profile_menu_ = std::make_unique<ui::SimpleMenuModel>(this);
     profile_menu_->AddItem(kCreateProfileCommand, u"New local profile…");
     profile_menu_->AddItem(kEditProfileCommand, u"Edit active profile…");
+    profile_menu_->AddItem(kDeleteProfileCommand, u"Delete active profile…");
     profile_menu_->AddSeparator(ui::NORMAL_SEPARATOR);
     profile_menu_->AddItem(kLanguageSettingsCommand,
                            u"Languages — active profile");
@@ -559,7 +740,7 @@ class WorkspaceView : public views::View,
                              ->GetProfileAttributesStorage()
                              .GetAllProfilesAttributesSortedForDisplay();
     for (const auto* entry : entries) {
-      if (entry->IsOmitted()) {
+      if (!IsSavedProfile(entry)) {
         continue;
       }
       if (menu_paths_.empty()) {
@@ -573,7 +754,8 @@ class WorkspaceView : public views::View,
         profile_menu_.get(), views::MenuRunner::NO_FLAGS);
     profile_menu_runner_->RunMenuAt(
         GetWidget(), nullptr, profile_menu_button_->GetBoundsInScreen(),
-        views::MenuAnchorPosition::kTopLeft, ui::mojom::MenuSourceType::kMouse);
+        views::MenuAnchorPosition::kTopLeft,
+        ui::GetMenuSourceTypeForEvent(event));
   }
 
   void ShowNewProfileDialog() {
@@ -594,6 +776,147 @@ class WorkspaceView : public views::View,
                       owners_[owner_index_].label,
                       base::BindOnce(&WorkspaceView::SaveProfile,
                                      weak_factory_.GetWeakPtr(), owner_index_));
+  }
+
+  static bool IsSavedProfile(const ProfileAttributesEntry* entry) {
+    return entry && !entry->IsOmitted() && !entry->IsEphemeral() &&
+           !IsProfileDirectoryPendingDeletion(entry->GetPath());
+  }
+
+  base::FilePath DeletionFallback(const base::FilePath& path) const {
+    auto& storage =
+        g_browser_process->profile_manager()->GetProfileAttributesStorage();
+    for (const Owner& owner : owners_) {
+      if (owner.browser && owner.tabs->GetActiveWebContents()) {
+        const auto& candidate = owner.browser->GetProfile()->GetPath();
+        if (candidate != path &&
+            IsSavedProfile(storage.GetProfileAttributesWithPath(candidate))) {
+          return candidate;
+        }
+      }
+    }
+    for (auto* entry : storage.GetAllProfilesAttributesSortedForDisplay()) {
+      if (entry->GetPath() != path && IsSavedProfile(entry)) {
+        return entry->GetPath();
+      }
+    }
+    return {};
+  }
+
+  bool CanDeleteProfile(const base::FilePath& path) const {
+    auto* manager = g_browser_process->profile_manager();
+    return !profile_loading_ && profiles::IsMultipleProfilesEnabled() &&
+           manager->IsAllowedProfilePath(path) &&
+           IsSavedProfile(manager->GetProfileAttributesStorage()
+                              .GetProfileAttributesWithPath(path)) &&
+           !DeletionFallback(path).empty();
+  }
+
+  void ConfirmDeleteProfile(const base::FilePath& path) {
+    if (!CanDeleteProfile(path)) {
+      return;
+    }
+    auto* entry = g_browser_process->profile_manager()
+                      ->GetProfileAttributesStorage()
+                      .GetProfileAttributesWithPath(path);
+    auto delegate = std::make_unique<views::DialogDelegate>();
+    delegate->SetTitle(u"Delete profile?");
+    delegate->SetModalType(ui::mojom::ModalType::kWindow);
+    delegate->SetDefaultButton(
+        static_cast<int>(ui::mojom::DialogButton::kCancel));
+    delegate->SetButtonLabel(ui::mojom::DialogButton::kOk, u"Delete");
+    auto label = std::make_unique<views::Label>(
+        u"Close all tabs for “" + entry->GetLocalProfileName() +
+        u"” and permanently delete its local profile directory? Finish any "
+        u"active downloads before deleting.");
+    label->SetMultiLine(true);
+    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    label->SetBorder(views::CreateEmptyBorder(gfx::Insets(16)));
+    label->SetMaximumWidth(400);
+    delegate->SetContentsView(std::move(label));
+    auto params = views::DialogDelegate::GetDialogWidgetInitParams(
+        delegate.get(), gfx::NativeWindow(), GetWidget()->GetNativeView(),
+        gfx::Rect());
+    params.delegate = nullptr;
+    views::ScopedWidget::ShowSelfOwned(
+        std::move(params), std::move(delegate),
+        base::BindOnce(
+            [](base::WeakPtr<WorkspaceView> workspace, base::FilePath path,
+               views::Widget::ClosedReason reason) {
+              if (workspace &&
+                  reason == views::Widget::ClosedReason::kAcceptButtonClicked) {
+                workspace->ValidateDeletionPath(path);
+              }
+            },
+            weak_factory_.GetWeakPtr(), path));
+  }
+
+  void ValidateDeletionPath(const base::FilePath& path) {
+    if (!CanDeleteProfile(path)) {
+      return;
+    }
+    profile_loading_ = true;
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock()},
+        base::BindOnce(
+            [](const base::FilePath& path) {
+              base::FilePath directory;
+              base::FilePath parent;
+              return !base::IsLink(path) &&
+                     base::NormalizeFilePath(path, &directory) &&
+                     base::NormalizeFilePath(path.DirName(), &parent) &&
+                     directory.DirName() == parent;
+            },
+            path),
+        base::BindOnce(&WorkspaceView::EnsureDeletionFallback,
+                       weak_factory_.GetWeakPtr(), path));
+  }
+
+  void EnsureDeletionFallback(const base::FilePath& path, bool is_safe) {
+    profile_loading_ = false;
+    if (!is_safe || !CanDeleteProfile(path)) {
+      return;
+    }
+    const auto fallback = DeletionFallback(path);
+    for (const Owner& owner : owners_) {
+      if (owner.browser && owner.tabs->GetActiveWebContents() &&
+          owner.browser->GetProfile()->GetPath() == fallback) {
+        DeleteProfile(path);
+        return;
+      }
+    }
+    // The other saved profiles may have no open tabs. Reopen one before the
+    // normal deletion helper closes the target's owners.
+    profile_loading_ = true;
+    g_browser_process->profile_manager()->LoadProfileByPath(
+        fallback, /*incognito=*/false,
+        base::BindOnce(&WorkspaceView::AttachDeletionFallback,
+                       weak_factory_.GetWeakPtr(), path));
+  }
+
+  void AttachDeletionFallback(const base::FilePath& path, Profile* fallback) {
+    AttachProfile(fallback);
+    if (fallback &&
+        std::ranges::any_of(owners_, [fallback](const Owner& owner) {
+          return owner.browser && owner.browser->GetProfile() == fallback &&
+                 owner.tabs->GetActiveWebContents();
+        })) {
+      DeleteProfile(path);
+    }
+  }
+
+  void DeleteProfile(const base::FilePath& path) {
+    if (!CanDeleteProfile(path)) {
+      return;
+    }
+    // Chromium handles beforeunload, closes the owning browsers and removes
+    // the profile. Group teardown follows model destruction, not acceptance.
+    g_browser_process->profile_manager()
+        ->GetDeleteProfileHelper()
+        .MaybeScheduleProfileForDeletion(
+            path, base::DoNothing(),
+            ProfileMetrics::DELETE_PROFILE_USER_MANAGER,
+            ProfileDeletionScope::kDirectoryOnly);
   }
 
   void SaveProfile(size_t owner_index, ProfileDialogResult result) {
@@ -674,7 +997,11 @@ class WorkspaceView : public views::View,
   }
 
   void OpenProfile(const base::FilePath& path) {
-    if (profile_loading_) {
+    auto* manager = g_browser_process->profile_manager();
+    if (profile_loading_ ||
+        !IsSavedProfile(
+            manager->GetProfileAttributesStorage().GetProfileAttributesWithPath(
+                path))) {
       return;
     }
     for (size_t i = 0; i < owners_.size(); ++i) {
@@ -685,12 +1012,9 @@ class WorkspaceView : public views::View,
       }
     }
     profile_loading_ = true;
-    if (!g_browser_process->profile_manager()->LoadProfileByPath(
-            path, /*incognito=*/false,
-            base::BindOnce(&WorkspaceView::AttachProfile,
-                           weak_factory_.GetWeakPtr()))) {
-      profile_loading_ = false;
-    }
+    manager->LoadProfileByPath(path, /*incognito=*/false,
+                               base::BindOnce(&WorkspaceView::AttachProfile,
+                                              weak_factory_.GetWeakPtr()));
   }
 
   void AttachProfile(Profile* profile) {
@@ -830,8 +1154,6 @@ class WorkspaceView : public views::View,
                             weak_factory_.GetWeakPtr(), owner_index));
     auto* group = strip_->AddChildView(std::make_unique<ProfileGroupView>(
         owner.label, GroupAccent(*owner.browser->GetProfile(), owner_index),
-        base::BindRepeating(&WorkspaceView::SelectOwner, base::Unretained(this),
-                            owner_index),
         base::BindRepeating(&WorkspaceView::OpenTab, base::Unretained(this),
                             owner_index)));
     owner.group = group;
@@ -839,7 +1161,10 @@ class WorkspaceView : public views::View,
     auto controller =
         std::make_unique<WorkspaceTabStripController>(owner.tabs, browser_view);
     auto* controller_ptr = controller.get();
-    auto tab_strip = std::make_unique<TabStrip>(std::move(controller), nullptr);
+    auto tab_strip = std::make_unique<WorkspaceTabStrip>(
+        std::move(controller), owner.tabs,
+        base::BindRepeating(&WorkspaceView::SelectOwner,
+                            weak_factory_.GetWeakPtr(), owner_index));
     tab_strip->Initialize();
     auto* native_tabs = group->SetTabStrip(std::move(tab_strip));
     // InitFromModel lays out tabs before the workspace has its first bounds.
@@ -873,22 +1198,15 @@ class WorkspaceView : public views::View,
 void ShowWorkspace(std::unique_ptr<ScopedKeepAlive> keep_alive,
                    Profile* first,
                    Profile* second) {
-  if (!second || !second->IsRegularProfile() || second == first) {
-    LOG(ERROR) << "Could not initialize the second workspace profile";
-    return;
-  }
   auto* first_owner = CreateOwner(*first);
-  auto* second_owner = CreateOwner(*second);
-  if (!first_owner || !second_owner) {
-    LOG(ERROR) << "Could not initialize both workspace browsers";
-    if (first_owner) {
-      first_owner->GetWindow()->Close();
-    }
-    if (second_owner) {
-      second_owner->GetWindow()->Close();
-    }
+  if (!first_owner) {
+    LOG(ERROR) << "Could not initialize the workspace browser";
     return;
   }
+  auto* second_owner = second && second != first && second->IsRegularProfile()
+                           ? CreateOwner(*second)
+                           : nullptr;
+  g_browser_process->local_state()->SetBoolean(kInitializedPref, true);
   auto delegate = std::make_unique<views::WidgetDelegate>();
   delegate->SetTitle(u"Profile Workspace Prototype — no real logins");
   delegate->SetCanResize(true);
@@ -920,18 +1238,24 @@ bool Start(Profile* first_profile) {
     return false;
   }
   auto* manager = g_browser_process->profile_manager();
+  auto keep_alive = std::make_unique<ScopedKeepAlive>(
+      KeepAliveOrigin::PROFILE_MANAGER, KeepAliveRestartOption::DISABLED);
   const auto second_path =
       manager->user_data_dir().Append(FILE_PATH_LITERAL("Workspace Profile B"));
-  if (first_profile->GetPath() == second_path) {
-    LOG(ERROR) << "Choose Default as the startup profile for the workspace";
-    return false;
+  const auto entries =
+      manager->GetProfileAttributesStorage().GetAllProfilesAttributes();
+  if (!g_browser_process->local_state()->GetBoolean(kInitializedPref) &&
+      first_profile->GetPath() != second_path &&
+      std::ranges::none_of(entries, [first_profile](const auto* entry) {
+        return !entry->IsOmitted() &&
+               entry->GetPath() != first_profile->GetPath();
+      })) {
+    manager->CreateProfileAsync(
+        second_path,
+        base::BindOnce(&ShowWorkspace, std::move(keep_alive), first_profile));
+  } else {
+    ShowWorkspace(std::move(keep_alive), first_profile, /*second=*/nullptr);
   }
-  manager->CreateProfileAsync(
-      second_path, base::BindOnce(&ShowWorkspace,
-                                  std::make_unique<ScopedKeepAlive>(
-                                      KeepAliveOrigin::PROFILE_MANAGER,
-                                      KeepAliveRestartOption::DISABLED),
-                                  first_profile));
   return true;
 }
 

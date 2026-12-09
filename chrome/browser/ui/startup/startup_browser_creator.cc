@@ -131,6 +131,7 @@
 #endif
 
 #if BUILDFLAG(IS_MAC)
+#include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/browser/ui/startup/profile_workspace_spike.h"
 #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
 #endif
@@ -1121,6 +1122,10 @@ void StartupBrowserCreator::RegisterLocalStatePrefs(
 
 // static
 void StartupBrowserCreator::RegisterProfilePrefs(PrefRegistrySimple* registry) {
+#if BUILDFLAG(IS_MAC)
+  registry->RegisterStringPref(profile_workspace_spike::kWorkspaceColorPref,
+                               "");
+#endif
 #if BUILDFLAG(IS_WIN) && BUILDFLAG(GOOGLE_CHROME_BRANDING)
   // This will be set for newly created profiles, and is used to indicate which
   // users went through onboarding with the current experiment group.

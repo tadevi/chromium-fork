@@ -23,6 +23,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/net/profile_http_proxy.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/common/pref_names.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
@@ -231,6 +232,17 @@ class ProfileDialogContents : public views::View,
 
     auto general = Column();
     name_ = AddText(general.get(), u"Name", name);
+    const std::string color =
+        prefs ? prefs->GetString(kWorkspaceColorPref) : std::string();
+    std::vector<std::u16string> colors{u"Automatic"};
+    size_t selected_color = 0;
+    for (const auto& entry : kWorkspaceColors) {
+      if (entry.key == color) {
+        selected_color = colors.size();
+      }
+      colors.emplace_back(entry.label);
+    }
+    color_ = AddChoice(general.get(), u"Color", colors, selected_color);
     std::u16string proxy_text;
     if (prefs && !profile_http_proxy::Read(*prefs, *encryptor_, proxy_text)) {
       proxy_error_ =
@@ -387,6 +399,9 @@ class ProfileDialogContents : public views::View,
     result.proxy = std::move(proxy_config_);
     result.name = std::u16string(base::TrimWhitespace(
         std::u16string_view(name_->GetText()), base::TRIM_ALL));
+    if (const size_t selected = color_->GetSelectedIndex().value_or(0)) {
+      result.workspace_color = kWorkspaceColors[selected - 1].key;
+    }
     result.block_sensitive_permissions =
         block_permissions_ && block_permissions_->GetChecked();
 
@@ -515,6 +530,7 @@ class ProfileDialogContents : public views::View,
   const std::vector<std::string> languages_ = Languages();
   const std::vector<std::string> timezones_ = TimeZones();
   raw_ptr<views::Textfield> name_ = nullptr;
+  raw_ptr<views::Combobox> color_ = nullptr;
   raw_ptr<views::Checkbox> block_permissions_ = nullptr;
   raw_ptr<views::Checkbox> enabled_ = nullptr;
   raw_ptr<views::View> rows_ = nullptr;

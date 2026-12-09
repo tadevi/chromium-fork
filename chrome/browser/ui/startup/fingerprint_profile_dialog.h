@@ -18,6 +18,7 @@ namespace profile_workspace_spike {
 
 struct ProfileDialogResult {
   std::u16string name;
+  std::string workspace_color;
   bool block_sensitive_permissions = false;
   // Value for prefs::kFingerprintSettings.
   base::DictValue fingerprint;

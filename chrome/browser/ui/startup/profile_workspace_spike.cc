@@ -5,7 +5,6 @@
 #include "chrome/browser/ui/startup/profile_workspace_spike.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -20,6 +19,8 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/single_thread_task_runner.h"
+#include "cc/paint/paint_flags.h"
+#include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
@@ -34,14 +35,18 @@
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/chrome_pages.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/startup/fingerprint_profile_dialog.h"
+#include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/tabs/browser_tab_strip_controller.h"
 #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
+#include "chrome/browser/ui/views/tabs/tab.h"
 #include "chrome/browser/ui/views/tabs/tab_strip.h"
+#include "chrome/browser/ui/views/tabs/tab_style_views.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -59,21 +64,29 @@
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/ui_base_types.h"
 #include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
+#include "ui/compositor/paint_recorder.h"
 #include "ui/events/event.h"
 #include "ui/events/event_constants.h"
 #include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/gfx/canvas.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
-#include "ui/views/border.h"
+#include "ui/views/controls/button/image_button.h"
+#include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/menu/menu_runner.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/fill_layout.h"
+#include "ui/views/layout/flex_layout.h"
+#include "ui/views/paint_info.h"
 #include "ui/views/view.h"
+#include "ui/views/view_class_properties.h"
 #include "ui/views/widget/scoped_widget.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
@@ -117,12 +130,57 @@ class WorkspaceTabStripController : public BrowserTabStripController {
                              ui::mojom::MenuSourceType) override {}
 };
 
+constexpr auto kShrinkToMinimum = views::MinimumFlexSizeRule::kScaleToMinimum;
+
+ui::ColorId GroupAccent(const Profile& profile, size_t index) {
+  const auto& key = profile.GetPrefs()->GetString(kWorkspaceColorPref);
+  const auto choice =
+      std::ranges::find(kWorkspaceColors, key, &WorkspaceColor::key);
+  return choice == kWorkspaceColors.end()
+             ? kWorkspaceColors[index % kWorkspaceColors.size()].accent
+             : choice->accent;
+}
+
+std::unique_ptr<views::ImageButton> StripIconButton(
+    views::Button::PressedCallback callback,
+    const gfx::VectorIcon& icon) {
+  auto button = views::CreateVectorImageButton(std::move(callback));
+  views::SetImageFromVectorIconWithColor(
+      button.get(), icon, 16,
+      {kColorTabForegroundInactiveFrameActive, ui::kColorIconDisabled});
+  button->SetPreferredSize(gfx::Size(24, 24));
+  return button;
+}
+
 class ProfileGroupView : public views::View {
   METADATA_HEADER(ProfileGroupView, views::View)
 
  public:
-  explicit ProfileGroupView(base::RepeatingClosure activate)
-      : activate_(std::move(activate)) {}
+  ProfileGroupView(const std::u16string& label,
+                   ui::ColorId accent,
+                   base::RepeatingClosure activate,
+                   base::RepeatingClosure open_tab)
+      : activate_(std::move(activate)), accent_(accent) {
+    auto* layout = SetLayoutManager(std::make_unique<views::FlexLayout>());
+    layout->SetCrossAxisAlignment(views::LayoutAlignment::kCenter)
+        .SetMinimumCrossAxisSize(
+            GetLayoutConstant(LayoutConstant::kTabStripHeight));
+    SetProperty(views::kFlexBehaviorKey,
+                views::FlexSpecification(views::LayoutOrientation::kHorizontal,
+                                         kShrinkToMinimum));
+
+    chip_ = AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&ProfileGroupView::ToggleExpanded,
+                            base::Unretained(this)),
+        label));
+    chip_->SetStyle(ui::ButtonStyle::kText);
+    chip_->SetAppearDisabledInInactiveWidget(false);
+    chip_->SetMinSize(gfx::Size());
+    chip_->SetCustomPadding(gfx::Insets::VH(2, 7));
+    chip_->SetCornerRadius(5);
+    plus_ = AddChildView(StripIconButton(std::move(open_tab), kAddIcon));
+    SetLabel(label);
+  }
 
   ~ProfileGroupView() override {
     if (tab_strip_) {
@@ -130,10 +188,64 @@ class ProfileGroupView : public views::View {
     }
   }
 
-  void ObserveTabClicks(TabStrip* tab_strip) {
+  TabStrip* SetTabStrip(std::unique_ptr<TabStrip> tab_strip) {
     CHECK(!tab_strip_);
-    tab_strip_ = tab_strip;
+    tab_strip_ = AddChildViewAt(std::move(tab_strip), 1);
+    tab_strip_->SetProperty(
+        views::kFlexBehaviorKey,
+        views::FlexSpecification(views::LayoutOrientation::kHorizontal,
+                                 kShrinkToMinimum));
     tab_strip_->AddPreTargetHandler(this);
+    chip_->GetViewAccessibility().SetIsExpanded();
+    return tab_strip_;
+  }
+
+  void SetLabel(const std::u16string& label) {
+    chip_->SetText(label);
+    const std::u16string tooltip = label + u" new tab";
+    plus_->SetTooltipText(tooltip);
+    plus_->SetAccessibleName(tooltip);
+  }
+
+  void SetAccent(ui::ColorId accent) {
+    accent_ = accent;
+    UpdateChipColors();
+    SchedulePaint();
+  }
+
+  void OnTabCountChanged() {
+    // An animating TabStrip reports its current width, which in the workspace
+    // was assigned for the old tab count. Settle before measuring preferred
+    // widths again so the group can grow or shrink with its contents.
+    tab_strip_->StopAnimating();
+    tab_strip_->InvalidateLayout();
+  }
+
+  void SetActive(bool active) {
+    if (std::exchange(active_, active) != active) {
+      SchedulePaint();
+    }
+  }
+
+  void SetExpanded(bool expanded) {
+    if (tab_strip_->GetVisible() == expanded) {
+      return;
+    }
+    tab_strip_->SetVisible(expanded);
+    plus_->SetVisible(expanded);
+    if (expanded) {
+      chip_->GetViewAccessibility().SetIsExpanded();
+    } else {
+      chip_->GetViewAccessibility().SetIsCollapsed();
+    }
+    PreferredSizeChanged();
+    GetWidget()->LayoutRootViewIfNecessary();
+    SchedulePaint();
+  }
+
+  void OnThemeChanged() override {
+    views::View::OnThemeChanged();
+    UpdateChipColors();
   }
 
   void OnMouseEvent(ui::MouseEvent* event) override {
@@ -144,9 +256,66 @@ class ProfileGroupView : public views::View {
     views::View::OnMouseEvent(event);
   }
 
+  void PaintChildren(const views::PaintInfo& paint_info) override {
+    views::View::PaintChildren(paint_info);
+    if (!tab_strip_ || !tab_strip_->GetVisible()) {
+      return;
+    }
+
+    ui::PaintRecorder recorder(paint_info.context(),
+                               paint_info.paint_recording_size(),
+                               paint_info.paint_recording_scale_x(),
+                               paint_info.paint_recording_scale_y(), nullptr);
+    auto* canvas = recorder.canvas();
+    const SkColor color = GetColorProvider()->GetColor(accent_);
+    constexpr int kLineThickness = 2;
+    gfx::Rect span = chip_->GetMirroredBounds();
+    span.Union(tab_strip_->GetMirroredBounds());
+    canvas->FillRect(gfx::Rect(span.x(), height() - kLineThickness,
+                               span.width(), kLineThickness),
+                     color);
+
+    const auto active_index = tab_strip_->GetActiveIndex();
+    if (!active_ || !active_index) {
+      return;
+    }
+    const auto* tab = tab_strip_->tab_at(*active_index);
+    if (!tab->GetVisible()) {
+      return;
+    }
+    // Reuse the native open-bottom border path so the tab and underline meet.
+    // Profile groups span different models; they are not native tab groups.
+    const gfx::Rect tab_bounds =
+        ConvertRectToTarget(tab, this, tab->GetLocalBounds());
+    canvas->ClipRect(gfx::Rect(span.x(), 0, span.width(), height()));
+    canvas->Translate(tab_bounds.OffsetFromOrigin());
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(color);
+    flags.setStyle(cc::PaintFlags::kStroke_Style);
+    flags.setStrokeWidth(kLineThickness);
+    canvas->DrawPath(tab->tab_style_views()->GetPath(
+                         TabStyle::PathType::kBorder, canvas->image_scale(),
+                         {.render_units = TabStyle::RenderUnits::kDips,
+                          .should_paint_extension = false}),
+                     flags);
+  }
+
  private:
+  void ToggleExpanded() { SetExpanded(!tab_strip_->GetVisible()); }
+
+  void UpdateChipColors() {
+    chip_->SetBgColorOverride(accent_);
+    chip_->SetEnabledTextColors(color_utils::GetColorWithMaxContrast(
+        GetColorProvider()->GetColor(accent_)));
+  }
+
   base::RepeatingClosure activate_;
+  ui::ColorId accent_;
+  bool active_ = false;
+  raw_ptr<views::MdTextButton> chip_ = nullptr;
   raw_ptr<TabStrip> tab_strip_ = nullptr;
+  raw_ptr<views::ImageButton> plus_ = nullptr;
 };
 
 BEGIN_METADATA(ProfileGroupView)
@@ -165,14 +334,17 @@ class WorkspaceView : public views::View,
         views::BoxLayout::Orientation::kVertical));
     strip_ = AddChildView(std::make_unique<views::View>());
     strip_->SetBackground(views::CreateSolidBackground(ui::kColorFrameActive));
-    strip_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal,
-        gfx::Insets::TLBR(6, 10, 0, 10), 12));
-    profile_menu_button_ =
-        strip_->AddChildView(std::make_unique<views::MdTextButton>(
-            base::BindRepeating(&WorkspaceView::ShowProfileMenu,
-                                base::Unretained(this)),
-            u"Profiles ▾"));
+    auto* strip_layout =
+        strip_->SetLayoutManager(std::make_unique<views::FlexLayout>());
+    strip_layout->SetCrossAxisAlignment(views::LayoutAlignment::kCenter)
+        .SetInteriorMargin(gfx::Insets::VH(0, 4))
+        .SetCollapseMargins(true)
+        .SetDefault(views::kMarginsKey, gfx::Insets::VH(0, 4));
+    profile_menu_button_ = strip_->AddChildView(
+        StripIconButton(base::BindRepeating(&WorkspaceView::ShowProfileMenu,
+                                            base::Unretained(this)),
+                        kPeopleGroupOldIcon));
+    profile_menu_button_->SetTooltipText(u"Workspace profiles");
     profile_menu_button_->SetAccessibleName(u"Workspace profiles");
 
     toolbar_host_ = AddChildView(std::make_unique<views::View>());
@@ -222,6 +394,15 @@ class WorkspaceView : public views::View,
       TabStripModel* tabs,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
+    if (change.type() == TabStripModelChange::kInserted ||
+        change.type() == TabStripModelChange::kRemoved) {
+      for (auto& owner : owners_) {
+        if (owner.tabs == tabs) {
+          owner.tab_count_changed = true;
+          break;
+        }
+      }
+    }
     QueueUpdate();
   }
 
@@ -300,9 +481,8 @@ class WorkspaceView : public views::View,
     raw_ptr<TabStripModel> tabs = nullptr;
     std::u16string label = {};
     raw_ptr<ProfileGroupView> group = nullptr;
-    raw_ptr<TabStrip> native_tabs = nullptr;
-    raw_ptr<views::MdTextButton> chip = nullptr;
     base::WeakPtr<BrowserView> view = {};
+    bool tab_count_changed = false;
   };
 
   static std::u16string ProfileLabel(Profile& profile) {
@@ -427,13 +607,15 @@ class WorkspaceView : public views::View,
     }
     profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
                                  std::move(result.fingerprint));
+    profile->GetPrefs()->SetString(kWorkspaceColorPref, result.workspace_color);
+    owner.group->SetAccent(GroupAccent(*profile, owner_index));
     auto* entry = g_browser_process->profile_manager()
                       ->GetProfileAttributesStorage()
                       .GetProfileAttributesWithPath(profile->GetPath());
     if (entry && !result.name.empty()) {
       entry->SetLocalProfileName(result.name, /*is_default_name=*/false);
       owner.label = result.name;
-      SetGroupExpanded(owner_index, true);
+      owner.group->SetLabel(owner.label);
     }
   }
 
@@ -460,12 +642,14 @@ class WorkspaceView : public views::View,
         /*created_callback=*/{},
         base::BindOnce(
             [](base::DictValue fingerprint, base::DictValue proxy,
-               PrefService* prefs) {
+               const std::string& workspace_color, PrefService* prefs) {
               prefs->SetDict(proxy_config::prefs::kProxy, std::move(proxy));
               prefs->SetDict(prefs::kFingerprintSettings,
                              std::move(fingerprint));
+              prefs->SetString(kWorkspaceColorPref, workspace_color);
             },
-            std::move(result.fingerprint), std::move(result.proxy).value()));
+            std::move(result.fingerprint), std::move(result.proxy).value(),
+            std::move(result.workspace_color)));
   }
 
   void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {
@@ -535,7 +719,7 @@ class WorkspaceView : public views::View,
   void OpenTab(size_t owner_index) {
     if (auto* browser = owners_[owner_index].browser.get()) {
       owner_index_ = owner_index;
-      SetGroupExpanded(owner_index, true);
+      owners_[owner_index].group->SetExpanded(true);
       AddBlankTab(browser, /*foreground=*/true);
       focus_address_ = true;
       QueueUpdate();
@@ -560,31 +744,10 @@ class WorkspaceView : public views::View,
 
   void ActivateOwnerWindow(size_t owner_index) {
     SelectOwner(owner_index);
-    SetGroupExpanded(owner_index, true);
+    if (auto* group = owners_[owner_index].group.get()) {
+      group->SetExpanded(true);
+    }
     GetWidget()->Activate();
-  }
-
-  void ToggleGroup(size_t owner_index) {
-    if (const auto* native_tabs = owners_[owner_index].native_tabs.get()) {
-      SetGroupExpanded(owner_index, !native_tabs->GetVisible());
-    }
-  }
-
-  void SetGroupExpanded(size_t owner_index, bool expanded) {
-    auto& owner = owners_[owner_index];
-    if (!owner.native_tabs) {
-      return;
-    }
-    owner.native_tabs->SetVisible(expanded);
-    static_cast<views::BoxLayout*>(strip_->GetLayoutManager())
-        ->SetFlexForView(owner.group, expanded ? 1 : 0);
-    owner.chip->SetText((expanded ? u"▾ " : u"▸ ") + owner.label);
-    if (expanded) {
-      owner.chip->GetViewAccessibility().SetIsExpanded();
-    } else {
-      owner.chip->GetViewAccessibility().SetIsCollapsed();
-    }
-    strip_->InvalidateLayout();
   }
 
   void QueueUpdate() {
@@ -643,11 +806,15 @@ class WorkspaceView : public views::View,
       }
     }
     for (size_t i = 0; i < owners_.size(); ++i) {
-      if (auto* chip = owners_[i].chip.get()) {
-        chip->SetStyle(i == owner_index_ ? ui::ButtonStyle::kTonal
-                                         : ui::ButtonStyle::kDefault);
+      auto& owner = owners_[i];
+      if (owner.group) {
+        if (std::exchange(owner.tab_count_changed, false)) {
+          owner.group->OnTabCountChanged();
+        }
+        owner.group->SetActive(i == owner_index_);
       }
     }
+    GetWidget()->LayoutRootViewIfNecessary();
     if (std::exchange(focus_address_, false) && toolbar_owner_) {
       toolbar_owner_->SetFocusToLocationBar(/*is_user_initiated=*/true);
     }
@@ -661,39 +828,20 @@ class WorkspaceView : public views::View,
     browser_view->SetWorkspaceActivationCallback(
         base::BindRepeating(&WorkspaceView::ActivateOwnerWindow,
                             weak_factory_.GetWeakPtr(), owner_index));
-    auto activate = base::BindRepeating(&WorkspaceView::SelectOwner,
-                                        base::Unretained(this), owner_index);
-    auto* group =
-        strip_->AddChildView(std::make_unique<ProfileGroupView>(activate));
-    owner.group = group;
-    auto* group_layout =
-        group->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
-    group_layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    constexpr std::array kAccents = {kColorTabGroupTabStripFrameActiveBlue,
-                                     kColorTabGroupTabStripFrameActivePurple,
-                                     kColorTabGroupTabStripFrameActiveGreen,
-                                     kColorTabGroupTabStripFrameActiveOrange};
-    const auto accent = kAccents[owner_index % kAccents.size()];
-    group->SetBorder(
-        views::CreateSolidSidedBorder(gfx::Insets::TLBR(0, 0, 2, 0), accent));
-    owner.chip = group->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&WorkspaceView::ToggleGroup, base::Unretained(this),
+    auto* group = strip_->AddChildView(std::make_unique<ProfileGroupView>(
+        owner.label, GroupAccent(*owner.browser->GetProfile(), owner_index),
+        base::BindRepeating(&WorkspaceView::SelectOwner, base::Unretained(this),
                             owner_index),
-        owner.label));
-    owner.chip->SetCornerRadius(12);
-    owner.chip->SetStrokeColorOverride(accent);
+        base::BindRepeating(&WorkspaceView::OpenTab, base::Unretained(this),
+                            owner_index)));
+    owner.group = group;
 
     auto controller =
         std::make_unique<WorkspaceTabStripController>(owner.tabs, browser_view);
     auto* controller_ptr = controller.get();
     auto tab_strip = std::make_unique<TabStrip>(std::move(controller), nullptr);
     tab_strip->Initialize();
-    auto* native_tabs = group->AddChildView(std::move(tab_strip));
-    owner.native_tabs = native_tabs;
-    group->ObserveTabClicks(native_tabs);
-    group_layout->SetFlexForView(native_tabs, 1);
+    auto* native_tabs = group->SetTabStrip(std::move(tab_strip));
     // InitFromModel lays out tabs before the workspace has its first bounds.
     // Provide a provisional width, then use the group's assigned width.
     native_tabs->SetAvailableWidthCallback(base::BindRepeating(
@@ -703,19 +851,12 @@ class WorkspaceView : public views::View,
         base::Unretained(native_tabs)));
     controller_ptr->InitFromModel(
         native_tabs, BrowserTabStripController::ModelUI::kSecondary);
-    group
-        ->AddChildView(std::make_unique<views::MdTextButton>(
-            base::BindRepeating(&WorkspaceView::OpenTab, base::Unretained(this),
-                                owner_index),
-            u"+"))
-        ->SetAccessibleName(owner.label + u" new tab");
-    SetGroupExpanded(owner_index, true);
   }
 
   std::vector<Owner> owners_;
   size_t owner_index_ = 0;
   raw_ptr<views::View> strip_ = nullptr;
-  raw_ptr<views::MdTextButton> profile_menu_button_ = nullptr;
+  raw_ptr<views::ImageButton> profile_menu_button_ = nullptr;
   std::vector<base::FilePath> menu_paths_;
   std::vector<base::FilePath> startup_paths_;
   std::unique_ptr<ui::SimpleMenuModel> profile_menu_;

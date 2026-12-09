@@ -1268,11 +1268,17 @@ void ShowWorkspace(std::unique_ptr<ScopedKeepAlive> keep_alive,
 }  // namespace
 
 bool Start(Profile* first_profile) {
+  auto* manager = g_browser_process->profile_manager();
+  if (!first_profile || !first_profile->IsRegularProfile()) {
+    // Without --profile-directory Chromium may start in the profile picker
+    // (System profile). The workspace is the picker, so use the last profile.
+    first_profile =
+        manager->GetProfile(manager->GetLastUsedProfileDir());
+  }
   if (!first_profile || !first_profile->IsRegularProfile()) {
     LOG(ERROR) << "Workspace prototype requires a regular startup profile";
     return false;
   }
-  auto* manager = g_browser_process->profile_manager();
   auto keep_alive = std::make_unique<ScopedKeepAlive>(
       KeepAliveOrigin::PROFILE_MANAGER, KeepAliveRestartOption::DISABLED);
   const auto second_path =

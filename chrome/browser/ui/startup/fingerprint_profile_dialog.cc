@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,8 +20,16 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/common/pref_names.h"
+#include "components/os_crypt/async/browser/os_crypt_async.h"
+#include "components/os_crypt/async/common/encryptor.h"
+#include "components/prefs/pref_service.h"
 #include "third_party/icu/source/common/unicode/strenum.h"
 #include "third_party/icu/source/i18n/unicode/timezone.h"
+#include "ui/base/ime/text_input_type.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/models/simple_combobox_model.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
@@ -206,10 +215,15 @@ views::Combobox* AddNumberChoice(views::View* parent,
 class ProfileDialogContents : public views::View,
                               public views::TextfieldController {
  public:
-  ProfileDialogContents(bool is_new_profile,
+  ProfileDialogContents(const PrefService* prefs,
                         const std::u16string& name,
-                        const base::DictValue& settings,
-                        int max_page_height) {
+                        scoped_refptr<os_crypt_async::Encryptor> encryptor,
+                        int max_page_height)
+      : encryptor_(std::move(encryptor)), proxy_changed_(!prefs) {
+    const bool is_new_profile = !prefs;
+    const base::DictValue empty_settings;
+    const auto& settings =
+        prefs ? prefs->GetDict(prefs::kFingerprintSettings) : empty_settings;
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical));
     auto* tabs = AddChildView(std::make_unique<views::TabbedPane>());
@@ -217,6 +231,17 @@ class ProfileDialogContents : public views::View,
 
     auto general = Column();
     name_ = AddText(general.get(), u"Name", name);
+    std::u16string proxy_text;
+    if (prefs && !profile_http_proxy::Read(*prefs, *encryptor_, proxy_text)) {
+      proxy_error_ =
+          u"General tab: re-enter the proxy password or clear Proxy.";
+    }
+    proxy_ = AddText(general.get(), u"Proxy", u"");
+    proxy_->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
+    proxy_->SetText(proxy_text);
+    proxy_->SetPlaceholderText(
+        u"host:port[:username:password] (empty: direct)");
+    proxy_->SetController(this);
     if (is_new_profile) {
       block_permissions_ =
           general->AddChildView(std::make_unique<views::Checkbox>(
@@ -317,6 +342,7 @@ class ProfileDialogContents : public views::View,
   }
 
   ~ProfileDialogContents() override {
+    proxy_->SetController(nullptr);
     user_agent_->SetController(nullptr);
     screen_width_->SetController(nullptr);
     screen_height_->SetController(nullptr);
@@ -331,13 +357,34 @@ class ProfileDialogContents : public views::View,
 
   void ContentsChanged(views::Textfield* sender,
                        const std::u16string& new_contents) override {
+    if (sender == proxy_) {
+      proxy_error_.clear();
+      proxy_changed_ = true;
+    }
     UpdateControls();
+  }
+
+  bool PrepareToAccept() {
+    if (!can_accept_) {
+      return false;
+    }
+    if (!proxy_changed_ && !proxy_->GetText().empty()) {
+      return true;
+    }
+    proxy_error_ = profile_http_proxy::Parse(proxy_->GetText(), *encryptor_,
+                                             &proxy_config_.emplace());
+    if (!proxy_error_.empty()) {
+      UpdateControls();
+      return false;
+    }
+    return true;
   }
 
   bool can_accept() const { return can_accept_; }
 
-  ProfileDialogResult GetResult() const {
+  ProfileDialogResult GetResult() {
     ProfileDialogResult result;
+    result.proxy = std::move(proxy_config_);
     result.name = std::u16string(base::TrimWhitespace(
         std::u16string_view(name_->GetText()), base::TRIM_ALL));
     result.block_sensitive_permissions =
@@ -432,9 +479,16 @@ class ProfileDialogContents : public views::View,
                               !ReadScreenDimension(screen_width_));
     screen_height_->SetInvalid(enabled && custom_screen &&
                                !ReadScreenDimension(screen_height_));
-    can_accept_ = !enabled || (valid_ua && valid_screen);
+    const auto proxy_error =
+        proxy_error_.empty()
+            ? profile_http_proxy::Parse(proxy_->GetText(), *encryptor_)
+            : proxy_error_;
+    proxy_->SetInvalid(!proxy_error.empty());
+    can_accept_ =
+        proxy_error.empty() && (!enabled || (valid_ua && valid_screen));
     error_->SetText(
-        can_accept_ ? u" "
+        !proxy_error.empty() ? proxy_error
+        : can_accept_        ? u" "
         : !valid_ua
             ? u"Fingerprint tab: enter a User Agent, or choose Default."
             : u"Fingerprint tab: enter screen width and height, or follow "
@@ -451,6 +505,11 @@ class ProfileDialogContents : public views::View,
     }
   }
 
+  const scoped_refptr<os_crypt_async::Encryptor> encryptor_;
+  bool proxy_changed_;
+  std::optional<base::DictValue> proxy_config_;
+  std::u16string proxy_error_;
+  raw_ptr<views::Textfield> proxy_ = nullptr;
   bool can_accept_ = true;
   raw_ptr<views::Label> error_ = nullptr;
   const std::vector<std::string> languages_ = Languages();
@@ -478,25 +537,30 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Combobox> memory_ = nullptr;
 };
 
-}  // namespace
-
-void ShowProfileDialog(gfx::NativeWindow parent,
-                       bool is_new_profile,
-                       const std::u16string& name,
-                       const base::DictValue& fingerprint,
-                       base::OnceCallback<void(ProfileDialogResult)> accept) {
+void ShowDialogWithEncryptor(
+    base::WeakPtr<views::Widget> parent_widget,
+    bool is_new_profile,
+    base::WeakPtr<Profile> profile,
+    const std::u16string& name,
+    base::OnceCallback<void(ProfileDialogResult)> accept,
+    scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+  if (!parent_widget || (!is_new_profile && !profile)) {
+    return;
+  }
   auto delegate = std::make_unique<views::DialogDelegate>();
   delegate->SetTitle(is_new_profile ? u"New profile" : u"Edit profile");
   delegate->SetModalType(ui::mojom::ModalType::kWindow);
   delegate->SetButtonLabel(ui::mojom::DialogButton::kOk,
                            is_new_profile ? u"Create" : u"Save");
-  auto* parent_widget = views::Widget::GetWidgetForNativeWindow(parent);
   // Leave room for native window chrome, tabs, and the dialog button row.
   const int max_page_height = std::clamp(
       parent_widget->GetWorkAreaBoundsInScreen().height() - 160, 100, 480);
   auto* contents =
       delegate->SetContentsView(std::make_unique<ProfileDialogContents>(
-          is_new_profile, name, fingerprint, max_page_height));
+          profile ? profile->GetPrefs() : nullptr, name, std::move(encryptor),
+          max_page_height));
+  delegate->SetAcceptCallbackWithClose(base::BindRepeating(
+      &ProfileDialogContents::PrepareToAccept, base::Unretained(contents)));
   delegate->SetButtonEnabled(ui::mojom::DialogButton::kOk,
                              contents->can_accept());
   auto params = views::DialogDelegate::GetDialogWidgetInitParams(
@@ -514,6 +578,19 @@ void ShowProfileDialog(gfx::NativeWindow parent,
             }
           },
           base::Unretained(contents), std::move(accept)));
+}
+
+}  // namespace
+
+void ShowProfileDialog(gfx::NativeWindow parent,
+                       Profile* profile,
+                       const std::u16string& name,
+                       base::OnceCallback<void(ProfileDialogResult)> accept) {
+  auto* parent_widget = views::Widget::GetWidgetForNativeWindow(parent);
+  g_browser_process->os_crypt_async()->GetInstance(base::BindOnce(
+      &ShowDialogWithEncryptor, parent_widget->GetWeakPtr(), !profile,
+      profile ? profile->GetWeakPtr() : base::WeakPtr<Profile>(), name,
+      std::move(accept)));
 }
 
 }  // namespace profile_workspace_spike

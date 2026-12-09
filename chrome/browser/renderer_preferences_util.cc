@@ -37,6 +37,10 @@
 #include "ui/base/ui_base_features.h"
 #include "ui/native_theme/native_theme.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/net/profile_http_proxy.h"
+#endif
+
 #if defined(USE_AURA) && BUILDFLAG(IS_LINUX)
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/themes/theme_service_aura_linux.h"
@@ -197,6 +201,14 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
     prefs->webrtc_ip_handling_urls.push_back(
         {pattern, blink::ToWebRTCIPHandlingPolicy(*handling)});
   }
+#if BUILDFLAG(IS_MAC)
+  if (profile_http_proxy::IsActive(*pref_service)) {
+    prefs->webrtc_ip_handling_policy =
+        blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
+    // A per-URL exception would override the forced default in the renderer.
+    prefs->webrtc_ip_handling_urls.clear();
+  }
+#endif
   if (pref_service->IsManagedPreference(
           prefs::kWebRTCPostQuantumKeyAgreement)) {
     prefs->webrtc_post_quantum_key_agreement =

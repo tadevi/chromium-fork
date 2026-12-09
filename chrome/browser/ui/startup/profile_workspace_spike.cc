@@ -23,6 +23,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
+#include "chrome/browser/net/profile_http_proxy.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
@@ -50,6 +51,7 @@
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
 #include "components/prefs/pref_service.h"
+#include "components/proxy_config/proxy_config_pref_names.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
@@ -397,8 +399,8 @@ class WorkspaceView : public views::View,
   void ShowNewProfileDialog() {
     auto& storage =
         g_browser_process->profile_manager()->GetProfileAttributesStorage();
-    ShowProfileDialog(GetWidget()->GetNativeWindow(), /*is_new_profile=*/true,
-                      storage.ChooseNameForNewProfile(), base::DictValue(),
+    ShowProfileDialog(GetWidget()->GetNativeWindow(), /*profile=*/nullptr,
+                      storage.ChooseNameForNewProfile(),
                       base::BindOnce(&WorkspaceView::CreateProfile,
                                      weak_factory_.GetWeakPtr()));
   }
@@ -408,12 +410,10 @@ class WorkspaceView : public views::View,
     if (!browser) {
       return;
     }
-    ShowProfileDialog(
-        GetWidget()->GetNativeWindow(), /*is_new_profile=*/false,
-        owners_[owner_index_].label,
-        browser->GetProfile()->GetPrefs()->GetDict(prefs::kFingerprintSettings),
-        base::BindOnce(&WorkspaceView::SaveProfile, weak_factory_.GetWeakPtr(),
-                       owner_index_));
+    ShowProfileDialog(GetWidget()->GetNativeWindow(), browser->GetProfile(),
+                      owners_[owner_index_].label,
+                      base::BindOnce(&WorkspaceView::SaveProfile,
+                                     weak_factory_.GetWeakPtr(), owner_index_));
   }
 
   void SaveProfile(size_t owner_index, ProfileDialogResult result) {
@@ -422,6 +422,9 @@ class WorkspaceView : public views::View,
       return;
     }
     Profile* profile = owner.browser->GetProfile();
+    if (result.proxy) {
+      profile_http_proxy::Save(*profile, std::move(*result.proxy));
+    }
     profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
                                  std::move(result.fingerprint));
     auto* entry = g_browser_process->profile_manager()
@@ -454,12 +457,15 @@ class WorkspaceView : public views::View,
         base::BindOnce(&WorkspaceView::OnProfileCreated,
                        weak_factory_.GetWeakPtr(),
                        result.block_sensitive_permissions),
+        /*created_callback=*/{},
         base::BindOnce(
-            [](base::DictValue fingerprint, Profile* profile) {
-              profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
-                                           std::move(fingerprint));
+            [](base::DictValue fingerprint, base::DictValue proxy,
+               PrefService* prefs) {
+              prefs->SetDict(proxy_config::prefs::kProxy, std::move(proxy));
+              prefs->SetDict(prefs::kFingerprintSettings,
+                             std::move(fingerprint));
             },
-            std::move(result.fingerprint)));
+            std::move(result.fingerprint), std::move(result.proxy).value()));
   }
 
   void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {

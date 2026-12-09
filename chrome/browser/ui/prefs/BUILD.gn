@@ -66,6 +66,10 @@ source_set("impl") {
     ]
   }
 
+  if (is_mac) {
+    deps += [ "//components/proxy_config" ]
+  }
+
   if (is_linux) {
     deps += [ "//ui/linux:linux_ui" ]
   }

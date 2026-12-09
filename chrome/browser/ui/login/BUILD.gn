@@ -51,6 +51,9 @@ source_set("impl") {
     "//ui/base",
     "//ui/gfx",
   ]
+  if (is_mac) {
+    deps += [ "//chrome/browser/net" ]
+  }
   if (enable_extensions_core) {
     deps += [
       "//components/guest_view/browser",

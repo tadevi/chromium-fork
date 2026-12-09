@@ -7789,7 +7789,7 @@ ChromeContentBrowserClient::CreateLoginDelegate(
       web_contents, browser_context, auth_info, request_id,
       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
       url, response_headers, do_not_prompt_for_login, guest,
-      std::move(auth_required_callback));
+      std::move(auth_required_callback), first_auth_attempt);
 }
 
 bool ChromeContentBrowserClient::HandleExternalProtocol(

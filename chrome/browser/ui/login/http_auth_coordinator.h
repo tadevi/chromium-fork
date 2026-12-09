@@ -9,6 +9,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "build/build_config.h"
 #include "content/public/browser/global_request_id.h"
 #include "content/public/browser/login_delegate.h"
 #include "net/base/auth.h"
@@ -73,7 +74,8 @@ class HttpAuthCoordinator {
       scoped_refptr<net::HttpResponseHeaders> response_headers,
       bool do_not_prompt_for_login,
       content::GuestPageHolder* guest,
-      content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback);
+      content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback,
+      bool first_auth_attempt = true);
 
   // Exposed for testing.
   virtual void CreateLoginTabHelper(content::WebContents* web_contents);
@@ -94,6 +96,7 @@ class HttpAuthCoordinator {
    public:
     Flow(HttpAuthCoordinator* coordinator,
          content::WebContents* web_contents,
+         content::BrowserContext* browser_context,
          const net::AuthChallengeInfo& auth_info,
          const content::GlobalRequestID& request_id,
          bool is_request_for_primary_main_frame_navigation,
@@ -101,6 +104,7 @@ class HttpAuthCoordinator {
          const GURL& url,
          scoped_refptr<net::HttpResponseHeaders> response_headers,
          bool do_not_prompt_for_login,
+         bool first_auth_attempt,
          content::LoginDelegate::LoginAuthRequiredCallback
              auth_required_callback);
     ~Flow();
@@ -144,6 +148,10 @@ class HttpAuthCoordinator {
 
     // Stores information about the original CreateLoginDelegate request.
     base::WeakPtr<content::WebContents> web_contents_;
+#if BUILDFLAG(IS_MAC)
+    base::WeakPtr<content::BrowserContext> browser_context_;
+    const bool first_auth_attempt_;
+#endif
     const net::AuthChallengeInfo auth_info_;
     const content::GlobalRequestID request_id_;
     const bool is_request_for_primary_main_frame_navigation_;

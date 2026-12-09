@@ -18,6 +18,10 @@
 #include "content/public/common/content_features.h"
 #include "extensions/buildflags/buildflags.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/net/profile_http_proxy.h"
+#endif
+
 #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
 #include "content/public/browser/guest_page_holder.h"
 #include "extensions/browser/api/web_request/web_request_api.h"
@@ -43,11 +47,12 @@ HttpAuthCoordinator::CreateLoginDelegate(
     scoped_refptr<net::HttpResponseHeaders> response_headers,
     bool do_not_prompt_for_login,
     content::GuestPageHolder* guest,
-    content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
+    content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback,
+    bool first_auth_attempt) {
   auto flow_owned = std::make_unique<Flow>(
-      this, web_contents, auth_info, request_id,
+      this, web_contents, browser_context, auth_info, request_id,
       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
-      url, response_headers, do_not_prompt_for_login,
+      url, response_headers, do_not_prompt_for_login, first_auth_attempt,
       std::move(auth_required_callback));
   Flow* flow = flow_owned.get();
   flows_[flow] = std::move(flow_owned);
@@ -89,6 +94,7 @@ HttpAuthCoordinator::CreateLoginDelegateFromLoginHandler(
 HttpAuthCoordinator::Flow::Flow(
     HttpAuthCoordinator* coordinator,
     content::WebContents* web_contents,
+    content::BrowserContext* browser_context,
     const net::AuthChallengeInfo& auth_info,
     const content::GlobalRequestID& request_id,
     bool is_request_for_primary_main_frame_navigation,
@@ -96,8 +102,14 @@ HttpAuthCoordinator::Flow::Flow(
     const GURL& url,
     scoped_refptr<net::HttpResponseHeaders> response_headers,
     bool do_not_prompt_for_login,
+    bool first_auth_attempt,
     content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback)
     : coordinator_(coordinator),
+#if BUILDFLAG(IS_MAC)
+      browser_context_(browser_context ? browser_context->GetWeakPtr()
+                                       : nullptr),
+      first_auth_attempt_(first_auth_attempt),
+#endif
       auth_info_(auth_info),
       request_id_(request_id),
       is_request_for_primary_main_frame_navigation_(
@@ -201,6 +213,25 @@ void HttpAuthCoordinator::Flow::ShowDialog() {
   // If we're being asked to show a dialog, then the callback must still be
   // valid.
   CHECK(callback_);
+
+#if BUILDFLAG(IS_MAC)
+  // This is the last non-UI source, after policy and extension handlers. Only
+  // the profile's configured proxy challenge can consume its credentials.
+  if (browser_context_ &&
+      profile_http_proxy::MaybeRespondToAuth(
+          *Profile::FromBrowserContext(browser_context_.get()), auth_info_,
+          first_auth_attempt_,
+          base::BindOnce(
+              [](base::WeakPtr<Flow> flow,
+                 const std::optional<net::AuthCredentials>& credentials) {
+                if (flow) {
+                  std::move(flow->callback_).Run(credentials);
+                }
+              },
+              GetWeakPtr()))) {
+    return;
+  }
+#endif
 
   // Requests that must not prompt for login never show a dialog, nor create a
   // LoginTabHelper (which would prompt once the navigation commits). Only

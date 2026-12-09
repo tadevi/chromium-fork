@@ -5,11 +5,14 @@
 #ifndef CHROME_BROWSER_UI_STARTUP_FINGERPRINT_PROFILE_DIALOG_H_
 #define CHROME_BROWSER_UI_STARTUP_FINGERPRINT_PROFILE_DIALOG_H_
 
+#include <optional>
 #include <string>
 
 #include "base/functional/callback.h"
 #include "base/values.h"
 #include "ui/gfx/native_ui_types.h"
+
+class Profile;
 
 namespace profile_workspace_spike {
 
@@ -18,16 +21,16 @@ struct ProfileDialogResult {
   bool block_sensitive_permissions = false;
   // Value for prefs::kFingerprintSettings.
   base::DictValue fingerprint;
+  // Value for the per-profile proxy pref. Contains no plaintext credentials.
+  std::optional<base::DictValue> proxy;
 };
 
 // Window-modal dialog with "General" and "Fingerprint" tabs. |accept| runs only
-// when the user confirms.
-void ShowProfileDialog(
-    gfx::NativeWindow parent,
-    bool is_new_profile,
-    const std::u16string& name,
-    const base::DictValue& fingerprint,
-    base::OnceCallback<void(ProfileDialogResult)> accept);
+// when the user confirms. A null `profile` opens the creation dialog.
+void ShowProfileDialog(gfx::NativeWindow parent,
+                       Profile* profile,
+                       const std::u16string& name,
+                       base::OnceCallback<void(ProfileDialogResult)> accept);
 
 }  // namespace profile_workspace_spike
 

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "base/command_line.h"
+#include "base/containers/span.h"
 #include "base/feature_list.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/notreached.h"
@@ -87,6 +89,15 @@ BASE_FEATURE(kDeviceChangeRequiresPermission, base::FEATURE_ENABLED_BY_DEFAULT);
 namespace {
 
 constexpr base::TimeDelta kEnumerateDevicesTimeout = base::Seconds(4);
+
+base::span<const WebMediaDeviceInfo> VisibleMediaDevices(
+    base::span<const WebMediaDeviceInfo> devices) {
+  if (devices.size() > 1 && base::CommandLine::ForCurrentProcess()->HasSwitch(
+                                "fingerprint-limit-media-devices")) {
+    return devices.first(1u);
+  }
+  return devices;
+}
 
 void SendLogMessage(const std::string& message) {
   blink::WebRtcLogMessage("MD::" + message);
@@ -1264,12 +1275,13 @@ void MediaDevices::OnDevicesChanged(
       NOTREACHED();
   }
 
-  const size_t old_count =
-      current_device_infos_[static_cast<wtf_size_t>(type)].size();
-  const size_t new_count = device_infos.size();
+  auto& previous = current_device_infos_[static_cast<wtf_size_t>(type)];
+  const auto visible_devices = VisibleMediaDevices(device_infos);
+  const size_t old_count = previous.size();
+  const size_t new_count = visible_devices.size();
 
-  if (std::ranges::equal(current_device_infos_[static_cast<wtf_size_t>(type)],
-                         device_infos, EqualDeviceForDeviceChange)) {
+  if (std::ranges::equal(previous, visible_devices,
+                         EqualDeviceForDeviceChange)) {
     return;
   }
 
@@ -1287,7 +1299,7 @@ void MediaDevices::OnDevicesChanged(
                          "{new_device_count=%zu}%s)",
                          type_str, old_count, new_count, suffix));
 
-  current_device_infos_[static_cast<wtf_size_t>(type)] = device_infos;
+  previous.assign(visible_devices);
   if (DomWindow()
           ->GetFrame()
           ->GetSettings()
@@ -1386,6 +1398,11 @@ void MediaDevices::FinalizeStartObserving(
   }
 
   current_device_infos_ = enumeration;
+  for (auto& devices : current_device_infos_) {
+    if (VisibleMediaDevices(devices).size() < devices.size()) {
+      devices.Shrink(1u);
+    }
+  }
 
   GetDispatcherHost(window->GetFrame())
       .AddMediaDevicesListener(true /* audio input */, true /* video input */,
@@ -1456,7 +1473,10 @@ void MediaDevices::DevicesEnumerated(
        i < static_cast<wtf_size_t>(
                mojom::blink::MediaDeviceType::kNumMediaDeviceTypes);
        ++i) {
-    for (wtf_size_t j = 0; j < enumeration[i].size(); ++j) {
+    // Keep the first ranked, permission-filtered entry and its capabilities.
+    // Do not create placeholder hardware or change capture authorization.
+    const auto visible_devices = VisibleMediaDevices(enumeration[i]);
+    for (wtf_size_t j = 0; j < visible_devices.size(); ++j) {
       mojom::blink::MediaDeviceType device_type =
           static_cast<mojom::blink::MediaDeviceType>(i);
       WebMediaDeviceInfo device_info = enumeration[i][j];

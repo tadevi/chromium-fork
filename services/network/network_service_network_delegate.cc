@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "base/debug/crash_logging.h"
 #include "base/debug/dump_without_crashing.h"
@@ -17,9 +18,11 @@
 #include "build/build_config.h"
 #include "components/domain_reliability/monitor.h"
 #include "net/base/features.h"
+#include "net/base/ip_address.h"
 #include "net/base/isolation_info.h"
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
+#include "net/base/url_util.h"
 #include "net/cookies/cookie_setting_override.h"
 #include "net/cookies/cookie_util.h"
 #include "net/url_request/clear_site_data.h"
@@ -32,9 +35,12 @@
 #include "services/network/network_service_proxy_delegate.h"
 #include "services/network/pending_callback_chain.h"
 #include "services/network/public/cpp/features.h"
+#include "services/network/public/cpp/ip_address_space_util.h"
 #include "services/network/url_loader.h"
 #include "services/network/url_loader_util.h"
 #include "url/gurl.h"
+#include "url/origin.h"
+#include "url/scheme_host_port.h"
 
 #if BUILDFLAG(ENABLE_WEBSOCKETS)
 #include "services/network/websocket.h"
@@ -43,6 +49,33 @@
 namespace network {
 
 namespace {
+
+bool IsKnownLocalUrl(const GURL& url) {
+  if (net::IsLocalhost(url) || url.DomainIs("local")) {
+    return true;
+  }
+  net::IPAddress address;
+  if (!address.AssignFromIPLiteral(url.HostNoBracketsPiece())) {
+    return false;
+  }
+  const auto space = IPAddressToIPAddressSpace(address);
+  return space == mojom::IPAddressSpace::kLocal ||
+         space == mojom::IPAddressSpace::kLoopback;
+}
+
+bool IsNonLocalWebInitiator(const std::optional<url::Origin>& origin) {
+  if (!origin) {
+    // Browser-initiated requests (including typing a URL) have no initiator.
+    return false;
+  }
+  const auto& tuple = origin->GetTupleOrPrecursorTupleIfOpaque();
+  if (!tuple.IsValid()) {
+    return true;
+  }
+  const GURL url = tuple.GetURL();
+  return url.SchemeIsHTTPOrHTTPS() && !IsKnownLocalUrl(url);
+}
+
 // Returns the permissions policy saved for the request in the loader. The
 // loader should outlive the caller of this method.
 base::optional_ref<const network::PermissionsPolicy> GetPermissionsPolicy(
@@ -66,11 +99,13 @@ NetworkServiceNetworkDelegate::NetworkServiceNetworkDelegate(
     bool enable_referrers,
     bool validate_referrer_policy_on_initial_request,
     mojo::PendingRemote<mojom::ProxyErrorClient> proxy_error_client_remote,
-    NetworkContext* network_context)
+    NetworkContext* network_context,
+    std::optional<std::vector<net::HostPortPair>> local_port_exceptions)
     : enable_referrers_(enable_referrers),
       validate_referrer_policy_on_initial_request_(
           validate_referrer_policy_on_initial_request),
-      network_context_(network_context) {
+      network_context_(network_context),
+      local_port_exceptions_(std::move(local_port_exceptions)) {
   if (proxy_error_client_remote)
     proxy_error_client_.Bind(std::move(proxy_error_client_remote));
 }
@@ -108,6 +143,22 @@ int NetworkServiceNetworkDelegate::OnBeforeURLRequest(
     effective_url = new_url;
   } else {
     effective_url = &request->url();
+  }
+
+  // URLRequest runs this check again on each followed redirect. Deny known
+  // local destinations before DNS, proxy resolution, or socket connection.
+  if (local_port_exceptions_ &&
+      (effective_url->SchemeIsHTTPOrHTTPS() ||
+       effective_url->SchemeIsWSOrWSS()) &&
+      IsNonLocalWebInitiator(request->initiator()) &&
+      IsKnownLocalUrl(*effective_url)) {
+    const auto destination = net::HostPortPair::FromURL(*effective_url);
+    if (!std::ranges::any_of(*local_port_exceptions_, [&](const auto& rule) {
+          return rule.port() == destination.port() &&
+                 (rule.host().empty() || rule.host() == destination.host());
+        })) {
+      return net::ERR_BLOCKED_BY_CLIENT;
+    }
   }
 
   MaybeTruncateReferrer(request, *effective_url);

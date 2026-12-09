@@ -21,6 +21,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/common/pref_names.h"
@@ -195,6 +196,16 @@ views::Textfield* AddText(views::View* parent,
   return AddRow(parent, title, std::move(field));
 }
 
+views::Textfield* AddLocationField(views::View* parent,
+                                   const std::u16string& title,
+                                   const std::u16string& placeholder,
+                                   std::optional<double> value) {
+  auto* field =
+      AddText(parent, title, value ? base::NumberToString16(*value) : u"");
+  field->SetPlaceholderText(placeholder);
+  return field;
+}
+
 views::Combobox* AddNumberChoice(views::View* parent,
                                  const std::u16string& title,
                                  base::span<const int> values,
@@ -288,10 +299,34 @@ class ProfileDialogContents : public views::View,
     const auto timezone = CanonicalTimeZone(settings.FindString("timezone"));
     timezone_ = AddList(rows_, u"Timezone", u"System", timezones_, &timezone);
     const auto location = text("location");
-    location_ = AddChoice(rows_, u"Location", {u"Ask", u"Allow", u"Block"},
-                          location == u"allow"   ? 1
-                          : location == u"block" ? 2
-                                                 : 0);
+    location_ =
+        AddChoice(rows_, u"Location", {u"Ask", u"Allow", u"Block", u"Custom"},
+                  location == u"allow"    ? 1
+                  : location == u"block"  ? 2
+                  : location == u"custom" ? 3
+                                          : 0);
+    location_->SetTooltipText(
+        u"Custom replaces the coordinates after normal permission checks.");
+    latitude_ = AddLocationField(rows_, u"Latitude", u"-90 to 90",
+                                 settings.FindDouble("location_latitude"));
+    longitude_ = AddLocationField(rows_, u"Longitude", u"-180 to 180",
+                                  settings.FindDouble("location_longitude"));
+    accuracy_ = AddLocationField(rows_, u"Accuracy (meters)", u"0 or greater",
+                                 settings.FindDouble("location_accuracy"));
+    media_devices_ = AddChoice(
+        rows_, u"Media devices", {u"Real", u"One per available kind"},
+        settings.FindBool("limit_media_devices").value_or(false) ? 1 : 0);
+    media_devices_->SetTooltipText(
+        u"Limits the displayed device list, not camera or microphone access.");
+    local_ports_ = AddChoice(
+        rows_, u"Local port requests", {u"Default", u"Block known local hosts"},
+        settings.FindBool("block_local_ports").value_or(false) ? 1 : 0);
+    local_ports_->SetTooltipText(
+        u"Blocks web requests from non-local origins to localhost, .local "
+        u"names, or local IP addresses. Does not resolve other host names.");
+    port_exceptions_ =
+        AddText(rows_, u"Local port exceptions", text("local_port_exceptions"));
+    port_exceptions_->SetPlaceholderText(u"localhost:8080, [::1]:9222, 3000");
     const int width = settings.FindInt("screen_width").value_or(0);
     const int height = settings.FindInt("screen_height").value_or(0);
     screen_mode_ =
@@ -332,10 +367,13 @@ class ProfileDialogContents : public views::View,
     auto update = base::BindRepeating(&ProfileDialogContents::UpdateControls,
                                       base::Unretained(this));
     enabled_->SetCallback(update);
-    for (const auto* choice : {&user_agent_mode_, &screen_mode_, &metadata_}) {
+    for (const auto* choice : {&user_agent_mode_, &screen_mode_, &metadata_,
+                               &location_, &local_ports_}) {
       (*choice)->SetCallback(update);
     }
-    for (const auto* field : {&user_agent_, &screen_width_, &screen_height_}) {
+    for (const auto* field :
+         {&user_agent_, &screen_width_, &screen_height_, &latitude_,
+          &longitude_, &accuracy_, &port_exceptions_}) {
       (*field)->SetController(this);
     }
     tabs->AddTab(u"Fingerprint", ScrollPage(std::move(page), max_page_height));
@@ -351,6 +389,10 @@ class ProfileDialogContents : public views::View,
     user_agent_->SetController(nullptr);
     screen_width_->SetController(nullptr);
     screen_height_->SetController(nullptr);
+    latitude_->SetController(nullptr);
+    longitude_->SetController(nullptr);
+    accuracy_->SetController(nullptr);
+    port_exceptions_->SetController(nullptr);
   }
 
   gfx::Size CalculatePreferredSize(
@@ -414,9 +456,21 @@ class ProfileDialogContents : public views::View,
     settings.Set("language", SelectedValue(language_, languages_));
     settings.Set("timezone", SelectedValue(timezone_, timezones_));
     static constexpr auto kLocationModes =
-        std::to_array({"ask", "allow", "block"});
+        std::to_array({"ask", "allow", "block", "custom"});
     settings.Set("location",
                  kLocationModes[location_->GetSelectedIndex().value_or(0)]);
+    if (location_->GetSelectedIndex() == 3u) {
+      if (auto location = ReadLocationFields()) {
+        settings.Set("location_latitude", location->latitude);
+        settings.Set("location_longitude", location->longitude);
+        settings.Set("location_accuracy", location->accuracy);
+      }
+    }
+    settings.Set("limit_media_devices",
+                 media_devices_->GetSelectedIndex() == 1u);
+    settings.Set("block_local_ports", local_ports_->GetSelectedIndex() == 1u);
+    settings.Set("local_port_exceptions",
+                 base::UTF16ToUTF8(port_exceptions_->GetText()));
     if (screen_mode_->GetSelectedIndex() == 1u) {
       settings.Set("screen_width", ReadScreenDimension(screen_width_));
       settings.Set("screen_height", ReadScreenDimension(screen_height_));
@@ -441,6 +495,22 @@ class ProfileDialogContents : public views::View,
   }
 
  private:
+  std::optional<fingerprint_settings::CustomLocation> ReadLocationFields()
+      const {
+    const auto read = [](const views::Textfield& field, double* value) {
+      return base::StringToDouble(base::UTF16ToUTF8(base::TrimWhitespace(
+                                      field.GetText(), base::TRIM_ALL)),
+                                  value);
+    };
+    fingerprint_settings::CustomLocation location;
+    if (!read(*latitude_, &location.latitude) ||
+        !read(*longitude_, &location.longitude) ||
+        !read(*accuracy_, &location.accuracy) || !location.IsValid()) {
+      return std::nullopt;
+    }
+    return location;
+  }
+
   void UpdateControls() {
     const bool enabled = enabled_->GetChecked();
     for (views::View* row : rows_->children()) {
@@ -461,6 +531,20 @@ class ProfileDialogContents : public views::View,
       }
     };
     show_row(user_agent_, custom_ua);
+    const bool custom_location = location_->GetSelectedIndex() == 3u;
+    const bool valid_location = !custom_location || ReadLocationFields();
+    for (views::Textfield* field :
+         {latitude_.get(), longitude_.get(), accuracy_.get()}) {
+      show_row(field, custom_location);
+      field->SetInvalid(enabled && !valid_location);
+    }
+    const bool block_local_ports = local_ports_->GetSelectedIndex() == 1u;
+    const bool valid_exceptions =
+        !block_local_ports ||
+        fingerprint_settings::ParseLocalPortExceptions(
+            base::UTF16ToUTF8(port_exceptions_->GetText()));
+    show_row(port_exceptions_, block_local_ports);
+    port_exceptions_->SetInvalid(enabled && !valid_exceptions);
     show_row(screen_width_, custom_screen);
     show_row(screen_height_, custom_screen);
     show_row(vendor_, custom_webgl);
@@ -483,13 +567,17 @@ class ProfileDialogContents : public views::View,
                                !ReadScreenDimension(screen_height_));
     const auto proxy_error = profile_http_proxy::Parse(proxy_->GetText());
     proxy_->SetInvalid(!proxy_error.empty());
-    can_accept_ =
-        proxy_error.empty() && (!enabled || (valid_ua && valid_screen));
+    can_accept_ = proxy_error.empty() &&
+                  (!enabled || (valid_ua && valid_screen && valid_location &&
+                                valid_exceptions));
     error_->SetText(
         !proxy_error.empty() ? proxy_error
         : can_accept_        ? u" "
-        : !valid_ua
-            ? u"Fingerprint tab: enter a User Agent, or choose Default."
+        : !valid_ua ? u"Fingerprint tab: enter a User Agent, or choose Default."
+        : !valid_location
+            ? u"Enter latitude (±90), longitude (±180), and accuracy (≥0 m)."
+        : !valid_exceptions
+            ? u"Use comma-separated ports or host:port pairs (1–65535)."
             : u"Fingerprint tab: enter screen width and height, or follow "
               u"the device.");
     if (auto* widget = GetWidget(); widget && widget->widget_delegate()) {
@@ -521,6 +609,12 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Combobox> language_ = nullptr;
   raw_ptr<views::Combobox> timezone_ = nullptr;
   raw_ptr<views::Combobox> location_ = nullptr;
+  raw_ptr<views::Textfield> latitude_ = nullptr;
+  raw_ptr<views::Textfield> longitude_ = nullptr;
+  raw_ptr<views::Textfield> accuracy_ = nullptr;
+  raw_ptr<views::Combobox> media_devices_ = nullptr;
+  raw_ptr<views::Combobox> local_ports_ = nullptr;
+  raw_ptr<views::Textfield> port_exceptions_ = nullptr;
   raw_ptr<views::Combobox> screen_mode_ = nullptr;
   raw_ptr<views::Textfield> screen_width_ = nullptr;
   raw_ptr<views::Textfield> screen_height_ = nullptr;

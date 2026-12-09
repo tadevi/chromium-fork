@@ -34,6 +34,7 @@
 #include "content/browser/web_contents/web_contents_impl.h"
 #include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/web_contents_geolocation.h"
 #include "content/public/common/url_constants.h"
 #include "net/http/http_util.h"
 #include "services/device/public/cpp/generic_sensor/sensor_reading.h"
@@ -647,8 +648,7 @@ Response EmulationHandler::ClearGeolocationOverride() {
   if (!host_)
     return Response::InternalError();
 
-  auto* geolocation_context = GetWebContents()->GetGeolocationContext();
-  geolocation_context->ClearOverride();
+  RestoreDefaultGeolocation(*GetWebContents());
   geolocation_overridden_ = false;
   return Response::Success();
 }

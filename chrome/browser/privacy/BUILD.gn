@@ -5,12 +5,16 @@
 source_set("fingerprint_settings") {
   public = [ "fingerprint_settings.h" ]
   sources = [ "fingerprint_settings.cc" ]
-  public_deps = [ "//base" ]
+  public_deps = [
+    "//base",
+    "//net",
+  ]
   deps = [
     "//base:i18n",
     "//chrome/common:constants",
     "//components/language/core/browser",
     "//components/prefs",
+    "//url",
   ]
 }
 

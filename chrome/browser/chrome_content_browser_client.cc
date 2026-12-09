@@ -947,6 +947,9 @@ void AppendFingerprintSwitches(const base::CommandLine& browser_command_line,
   if (settings.FindBool("block_webgpu").value_or(false)) {
     command_line->AppendSwitch("fingerprint-block-webgpu");
   }
+  if (settings.FindBool("limit_media_devices").value_or(false)) {
+    command_line->AppendSwitch("fingerprint-limit-media-devices");
+  }
   for (const auto& [key, name] :
        {std::pair{"cores", "fingerprint-cores"},
         std::pair{"memory", "fingerprint-memory"}}) {

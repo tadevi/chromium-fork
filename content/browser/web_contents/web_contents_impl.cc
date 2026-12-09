@@ -177,6 +177,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/user_browser_context.h"
 #include "content/public/browser/web_contents_delegate.h"
+#include "content/public/browser/web_contents_geolocation.h"
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "content/public/browser/web_ui_controller.h"
 #include "content/public/browser/webid/federated_embedder_login_request.h"
@@ -195,6 +196,8 @@
 #include "net/http/http_util.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "partition_alloc/buildflags.h"
+#include "services/device/public/mojom/geolocation_context.mojom.h"
+#include "services/device/public/mojom/geoposition.mojom.h"
 #include "services/device/public/mojom/wake_lock.mojom.h"
 #include "services/network/public/cpp/features.h"
 #include "services/network/public/cpp/request_destination.h"
@@ -6883,6 +6886,57 @@ void WebContentsImpl::UnrecoverableAccessibilityError() {
   unrecoverable_accessibility_error_ = true;
 }
 
+namespace {
+
+constexpr char kDefaultGeolocationKey[] = "default_geolocation";
+
+class DefaultGeolocation : public base::SupportsUserData::Data {
+ public:
+  explicit DefaultGeolocation(std::optional<GeolocationCoordinates> coordinates)
+      : coordinates_(coordinates) {}
+
+  device::mojom::GeopositionResultPtr MakeResult() const {
+    if (!coordinates_) {
+      return device::mojom::GeopositionResult::NewError(
+          device::mojom::GeopositionError::New(
+              device::mojom::GeopositionErrorCode::kPositionUnavailable, "",
+              ""));
+    }
+    auto position = device::mojom::Geoposition::New();
+    position->latitude = coordinates_->latitude;
+    position->longitude = coordinates_->longitude;
+    position->accuracy = coordinates_->accuracy;
+    position->timestamp = base::Time::Now();
+    return device::mojom::GeopositionResult::NewPosition(std::move(position));
+  }
+
+ private:
+  const std::optional<GeolocationCoordinates> coordinates_;
+};
+
+const DefaultGeolocation* GetDefaultGeolocation(WebContents& web_contents) {
+  return static_cast<const DefaultGeolocation*>(
+      web_contents.GetUserData(kDefaultGeolocationKey));
+}
+
+}  // namespace
+
+void SetDefaultGeolocation(WebContents& web_contents,
+                           std::optional<GeolocationCoordinates> coordinates) {
+  web_contents.SetUserData(kDefaultGeolocationKey,
+                           std::make_unique<DefaultGeolocation>(coordinates));
+}
+
+void RestoreDefaultGeolocation(WebContents& web_contents) {
+  auto* context =
+      static_cast<WebContentsImpl&>(web_contents).GetGeolocationContext();
+  if (const auto* location = GetDefaultGeolocation(web_contents)) {
+    context->SetOverride(location->MakeResult());
+  } else {
+    context->ClearOverride();
+  }
+}
+
 device::mojom::GeolocationContext* WebContentsImpl::GetGeolocationContext() {
   OPTIONAL_TRACE_EVENT0("content", "WebContentsImpl::GetGeolocationContext");
   if (delegate_) {
@@ -6896,6 +6950,9 @@ device::mojom::GeolocationContext* WebContentsImpl::GetGeolocationContext() {
   if (!geolocation_context_) {
     GetDeviceService().BindGeolocationContext(
         geolocation_context_.BindNewPipeAndPassReceiver());
+    if (const auto* location = GetDefaultGeolocation(*this)) {
+      geolocation_context_->SetOverride(location->MakeResult());
+    }
   }
   return geolocation_context_.get();
 }

@@ -379,6 +379,12 @@ struct NetworkContextParams {
   // policy will fail.
   bool validate_referrer_policy_on_initial_request = true;
 
+  // When set, block web-initiated URL requests from non-local origins to
+  // localhost, .local names, and local IP literals before making a connection.
+  // An exception with an empty host matches any local host at that port.
+  // Exceptions do not override any other network checks.
+  array<HostPortPair>? local_port_exceptions;
+
   // Handles PAC script execution. If not populated, will attempt to use
   // platform implementation to execute PAC scripts, if available (Only
   // available on Windows and Mac).

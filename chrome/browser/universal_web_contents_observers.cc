@@ -4,8 +4,11 @@
 
 #include "chrome/browser/universal_web_contents_observers.h"
 
+#include "chrome/browser/privacy/fingerprint_settings.h"
+#include "chrome/browser/profiles/profile.h"
 #include "components/performance_manager/embedder/performance_manager_registry.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_geolocation.h"
 #include "extensions/buildflags/buildflags.h"
 
 #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -30,6 +33,20 @@ void AttachUniversalWebContentsObservers(content::WebContents* web_contents) {
         ->CreateExtensionWebContentsObserver(web_contents);
   }
 #endif
+
+  const PrefService* prefs =
+      Profile::FromBrowserContext(web_contents->GetBrowserContext())
+          ->GetPrefs();
+  if (prefs && fingerprint_settings::IsCustomLocationEnabled(*prefs)) {
+    const auto location = fingerprint_settings::ReadCustomLocation(
+        *fingerprint_settings::GetEnabledSettings(*prefs));
+    content::SetDefaultGeolocation(
+        *web_contents,
+        location
+            ? std::make_optional(content::GeolocationCoordinates{
+                  location->latitude, location->longitude, location->accuracy})
+            : std::nullopt);
+  }
 
   if (auto* pm_registry =
           performance_manager::PerformanceManagerRegistry::GetInstance()) {

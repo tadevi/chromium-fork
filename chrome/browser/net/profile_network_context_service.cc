@@ -1355,6 +1355,15 @@ void ProfileNetworkContextService::ConfigureNetworkContextParamsInternal(
   }
   network_context_params->accept_language = ComputeAcceptLanguage();
   network_context_params->enable_referrers = enable_referrers_.GetValue();
+  if (const auto* settings =
+          fingerprint_settings::GetEnabledSettings(*profile_->GetPrefs());
+      settings && settings->FindBool("block_local_ports").value_or(false)) {
+    const auto* exceptions = settings->FindString("local_port_exceptions");
+    network_context_params->local_port_exceptions =
+        fingerprint_settings::ParseLocalPortExceptions(
+            exceptions ? *exceptions : std::string_view())
+            .value_or(std::vector<net::HostPortPair>());
+  }
 
   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
   if (command_line->HasSwitch(embedder_support::kShortReportingDelay)) {

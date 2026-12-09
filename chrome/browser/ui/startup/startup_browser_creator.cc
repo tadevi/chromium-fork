@@ -1187,15 +1187,12 @@ bool StartupBrowserCreator::ProcessCmdLineImpl(
   Profile* privacy_safe_profile = profile_setup.privacy_safe_profile;
 
 #if BUILDFLAG(IS_MAC)
-  if (command_line.HasSwitch(profile_workspace_spike::kSwitch)) {
+  // The workspace is the default UI; --disable-profile-workspace restores
+  // stock Chromium behaviour. Headless sessions never use it.
+  if (!command_line.HasSwitch("disable-profile-workspace") &&
+      !headless::IsHeadlessMode()) {
     if (process_startup != chrome::startup::IsProcessStartup::kYes) {
       return true;
-    }
-    if (command_line.GetSwitchValuePath(switches::kUserDataDir).empty() ||
-        headless::IsHeadlessMode()) {
-      LOG(ERROR) << "--profile-workspace-spike requires a dedicated "
-                    "--user-data-dir and a graphical session";
-      return false;
     }
     return profile_workspace_spike::Start(privacy_safe_profile);
   }

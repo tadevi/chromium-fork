@@ -4,6 +4,7 @@
 
 #include "chrome/browser/ui/startup/profile_workspace_spike.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -86,7 +87,7 @@ void AddBlankTab(BrowserWindowInterface* browser, bool foreground) {
                    NavigateParams::WindowAction::kNoAction);
 }
 
-BrowserWindowInterface* CreateOwner(Profile& profile, int initial_tabs = 2) {
+BrowserWindowInterface* CreateOwner(Profile& profile, int initial_tabs = 1) {
   BrowserWindowCreateParams params(profile, /*from_user_gesture=*/false);
   // Real Browser / tabs (including TabHelpers and extensions), but no stock
   // window is shown. Don't interfere with normal session restore in the spike.
@@ -154,8 +155,10 @@ class WorkspaceView : public views::View,
                       public ui::SimpleMenuModel::Delegate {
  public:
   WorkspaceView(BrowserWindowInterface* first, BrowserWindowInterface* second)
-      : owners_{{first, first->GetTabStripModel(), u"Profile A"},
-                {second, second->GetTabStripModel(), u"Profile B"}} {
+      : owners_{{first, first->GetTabStripModel(),
+                 ProfileLabel(*first->GetProfile())},
+                {second, second->GetTabStripModel(),
+                 ProfileLabel(*second->GetProfile())}} {
     auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kVertical));
     strip_ = AddChildView(std::make_unique<views::View>());
@@ -192,6 +195,7 @@ class WorkspaceView : public views::View,
       CreateGroup(i);
     }
     QueueUpdate();
+    QueueRemainingProfiles();
   }
 
   bool AcceleratorPressed(const ui::Accelerator& accelerator) override {
@@ -298,6 +302,53 @@ class WorkspaceView : public views::View,
     raw_ptr<views::MdTextButton> chip = nullptr;
     base::WeakPtr<BrowserView> view = {};
   };
+
+  static std::u16string ProfileLabel(Profile& profile) {
+    auto* entry = g_browser_process->profile_manager()
+                      ->GetProfileAttributesStorage()
+                      .GetProfileAttributesWithPath(profile.GetPath());
+    return entry ? entry->GetLocalProfileName() : u"Profile";
+  }
+
+  // Every other saved profile is opened too, one at a time.
+  void QueueRemainingProfiles() {
+    const auto entries = g_browser_process->profile_manager()
+                             ->GetProfileAttributesStorage()
+                             .GetAllProfilesAttributesSortedForDisplay();
+    for (const auto* entry : entries) {
+      const bool open =
+          std::ranges::any_of(owners_, [entry](const Owner& owner) {
+            return owner.browser &&
+                   owner.browser->GetProfile()->GetPath() == entry->GetPath();
+          });
+      if (!entry->IsOmitted() && !open) {
+        startup_paths_.push_back(entry->GetPath());
+      }
+    }
+    OpenNextStartupProfile();
+  }
+
+  void OpenNextStartupProfile() {
+    if (startup_paths_.empty()) {
+      ActivateOwnerWindow(0);
+      return;
+    }
+    const base::FilePath path = startup_paths_.back();
+    startup_paths_.pop_back();
+    profile_loading_ = true;
+    if (!g_browser_process->profile_manager()->LoadProfileByPath(
+            path, /*incognito=*/false,
+            base::BindOnce(&WorkspaceView::AttachStartupProfile,
+                           weak_factory_.GetWeakPtr()))) {
+      profile_loading_ = false;
+      OpenNextStartupProfile();
+    }
+  }
+
+  void AttachStartupProfile(Profile* profile) {
+    AttachProfile(profile);
+    OpenNextStartupProfile();
+  }
 
   static constexpr int kCreateProfileCommand = 1;
   static constexpr int kEditProfileCommand = 2;
@@ -458,17 +509,13 @@ class WorkspaceView : public views::View,
       LOG(ERROR) << "Workspace could not open the local profile";
       return;
     }
-    auto* browser = CreateOwner(*profile, /*initial_tabs=*/1);
+    auto* browser = CreateOwner(*profile);
     if (!browser) {
       return;
     }
-    auto* entry = g_browser_process->profile_manager()
-                      ->GetProfileAttributesStorage()
-                      .GetProfileAttributesWithPath(profile->GetPath());
     const auto i = owners_.size();
     auto* tabs = browser->GetTabStripModel();
-    owners_.push_back(
-        {browser, tabs, entry ? entry->GetLocalProfileName() : u"Profile"});
+    owners_.push_back({browser, tabs, ProfileLabel(*profile)});
     tabs->AddObserver(this);
     CreateGroup(i);
     ActivateOwnerWindow(i);
@@ -664,6 +711,7 @@ class WorkspaceView : public views::View,
   raw_ptr<views::View> strip_ = nullptr;
   raw_ptr<views::MdTextButton> profile_menu_button_ = nullptr;
   std::vector<base::FilePath> menu_paths_;
+  std::vector<base::FilePath> startup_paths_;
   std::unique_ptr<ui::SimpleMenuModel> profile_menu_;
   std::unique_ptr<views::MenuRunner> profile_menu_runner_;
   bool profile_loading_ = false;

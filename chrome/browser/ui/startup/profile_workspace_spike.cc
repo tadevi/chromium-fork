@@ -24,6 +24,8 @@
 #include "base/memory/weak_ptr.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/browser_process.h"
@@ -369,6 +371,8 @@ class ProfileGroupView : public views::View {
     return tab_strip_;
   }
 
+  TabStrip* tab_strip() { return tab_strip_; }
+
   void SetLabel(const std::u16string& label) {
     chip_->SetText(label);
     const std::u16string tooltip = label + u" new tab";
@@ -553,6 +557,35 @@ class WorkspaceView : public views::View,
       default:
         return false;
     }
+  }
+
+  // The workspace tab strips are not owned by a BrowserView, so the browser
+  // views' loading-animation timers never step them. Drive them here.
+  void OnTabChanged(tabs::TabHandle tab, TabChangeType change_type) override {
+    UpdateLoadingTimer();
+  }
+
+  void UpdateLoadingTimer() {
+    const bool need = std::ranges::any_of(owners_, [](const Owner& owner) {
+      return owner.tabs && owner.tabs->TabsNeedLoadingUI();
+    });
+    if (need && !loading_timer_.IsRunning()) {
+      loading_start_ = base::TimeTicks::Now();
+      loading_timer_.Start(FROM_HERE, base::Milliseconds(30), this,
+                           &WorkspaceView::StepLoading);
+    } else if (!need) {
+      loading_timer_.Stop();
+    }
+  }
+
+  void StepLoading() {
+    const base::TimeDelta elapsed = base::TimeTicks::Now() - loading_start_;
+    for (auto& owner : owners_) {
+      if (owner.group && owner.group->tab_strip()) {
+        owner.group->tab_strip()->UpdateLoadingAnimations(elapsed);
+      }
+    }
+    UpdateLoadingTimer();
   }
 
   void OnTabStripModelChanged(
@@ -1178,6 +1211,8 @@ class WorkspaceView : public views::View,
         native_tabs, BrowserTabStripController::ModelUI::kSecondary);
   }
 
+  base::RepeatingTimer loading_timer_;
+  base::TimeTicks loading_start_;
   std::vector<Owner> owners_;
   size_t owner_index_ = 0;
   raw_ptr<views::View> strip_ = nullptr;

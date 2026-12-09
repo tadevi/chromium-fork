@@ -292,12 +292,10 @@ source_set("impl") {
   }
 
   if (is_mac) {
-    sources += [ "profile_http_proxy.cc" ]
-    deps += [
-      "//components/os_crypt/async/browser",
-      "//components/os_crypt/async/common",
+    sources += [
+      "chrome_mojo_proxy_resolver_mac.cc",
+      "profile_http_proxy.cc",
     ]
-    sources += [ "chrome_mojo_proxy_resolver_mac.cc" ]
   }
 
   if (is_linux && use_dbus) {

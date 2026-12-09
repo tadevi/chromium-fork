@@ -22,7 +22,7 @@ struct ProfileDialogResult {
   bool block_sensitive_permissions = false;
   // Value for prefs::kFingerprintSettings.
   base::DictValue fingerprint;
-  // Value for the per-profile proxy pref. Contains no plaintext credentials.
+  // Value for the per-profile proxy pref. May contain plaintext credentials.
   std::optional<base::DictValue> proxy;
 };
 

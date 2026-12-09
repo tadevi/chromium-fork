@@ -220,15 +220,7 @@ void HttpAuthCoordinator::Flow::ShowDialog() {
   if (browser_context_ &&
       profile_http_proxy::MaybeRespondToAuth(
           *Profile::FromBrowserContext(browser_context_.get()), auth_info_,
-          first_auth_attempt_,
-          base::BindOnce(
-              [](base::WeakPtr<Flow> flow,
-                 const std::optional<net::AuthCredentials>& credentials) {
-                if (flow) {
-                  std::move(flow->callback_).Run(credentials);
-                }
-              },
-              GetWeakPtr()))) {
+          first_auth_attempt_, callback_)) {
     return;
   }
 #endif

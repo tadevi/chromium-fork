@@ -20,13 +20,10 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
-#include "chrome/browser/browser_process.h"
 #include "chrome/browser/net/profile_http_proxy.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/common/pref_names.h"
-#include "components/os_crypt/async/browser/os_crypt_async.h"
-#include "components/os_crypt/async/common/encryptor.h"
 #include "components/prefs/pref_service.h"
 #include "third_party/icu/source/common/unicode/strenum.h"
 #include "third_party/icu/source/i18n/unicode/timezone.h"
@@ -218,9 +215,8 @@ class ProfileDialogContents : public views::View,
  public:
   ProfileDialogContents(const PrefService* prefs,
                         const std::u16string& name,
-                        scoped_refptr<os_crypt_async::Encryptor> encryptor,
                         int max_page_height)
-      : encryptor_(std::move(encryptor)), proxy_changed_(!prefs) {
+      : proxy_changed_(!prefs) {
     const bool is_new_profile = !prefs;
     const base::DictValue empty_settings;
     const auto& settings =
@@ -243,14 +239,11 @@ class ProfileDialogContents : public views::View,
       colors.emplace_back(entry.label);
     }
     color_ = AddChoice(general.get(), u"Color", colors, selected_color);
-    std::u16string proxy_text;
-    if (prefs && !profile_http_proxy::Read(*prefs, *encryptor_, proxy_text)) {
-      proxy_error_ =
-          u"General tab: re-enter the proxy password or clear Proxy.";
-    }
     proxy_ = AddText(general.get(), u"Proxy", u"");
     proxy_->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
-    proxy_->SetText(proxy_text);
+    if (prefs) {
+      proxy_->SetText(profile_http_proxy::Read(*prefs));
+    }
     proxy_->SetPlaceholderText(
         u"host:port[:username:password] (empty: direct)");
     proxy_->SetController(this);
@@ -370,7 +363,6 @@ class ProfileDialogContents : public views::View,
   void ContentsChanged(views::Textfield* sender,
                        const std::u16string& new_contents) override {
     if (sender == proxy_) {
-      proxy_error_.clear();
       proxy_changed_ = true;
     }
     UpdateControls();
@@ -383,13 +375,8 @@ class ProfileDialogContents : public views::View,
     if (!proxy_changed_ && !proxy_->GetText().empty()) {
       return true;
     }
-    proxy_error_ = profile_http_proxy::Parse(proxy_->GetText(), *encryptor_,
-                                             &proxy_config_.emplace());
-    if (!proxy_error_.empty()) {
-      UpdateControls();
-      return false;
-    }
-    return true;
+    return profile_http_proxy::Parse(proxy_->GetText(), &proxy_config_.emplace())
+        .empty();
   }
 
   bool can_accept() const { return can_accept_; }
@@ -494,10 +481,7 @@ class ProfileDialogContents : public views::View,
                               !ReadScreenDimension(screen_width_));
     screen_height_->SetInvalid(enabled && custom_screen &&
                                !ReadScreenDimension(screen_height_));
-    const auto proxy_error =
-        proxy_error_.empty()
-            ? profile_http_proxy::Parse(proxy_->GetText(), *encryptor_)
-            : proxy_error_;
+    const auto proxy_error = profile_http_proxy::Parse(proxy_->GetText());
     proxy_->SetInvalid(!proxy_error.empty());
     can_accept_ =
         proxy_error.empty() && (!enabled || (valid_ua && valid_screen));
@@ -520,10 +504,8 @@ class ProfileDialogContents : public views::View,
     }
   }
 
-  const scoped_refptr<os_crypt_async::Encryptor> encryptor_;
   bool proxy_changed_;
   std::optional<base::DictValue> proxy_config_;
-  std::u16string proxy_error_;
   raw_ptr<views::Textfield> proxy_ = nullptr;
   bool can_accept_ = true;
   raw_ptr<views::Label> error_ = nullptr;
@@ -553,16 +535,17 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Combobox> memory_ = nullptr;
 };
 
-void ShowDialogWithEncryptor(
-    base::WeakPtr<views::Widget> parent_widget,
-    bool is_new_profile,
-    base::WeakPtr<Profile> profile,
-    const std::u16string& name,
-    base::OnceCallback<void(ProfileDialogResult)> accept,
-    scoped_refptr<os_crypt_async::Encryptor> encryptor) {
-  if (!parent_widget || (!is_new_profile && !profile)) {
+}  // namespace
+
+void ShowProfileDialog(gfx::NativeWindow parent,
+                       Profile* profile,
+                       const std::u16string& name,
+                       base::OnceCallback<void(ProfileDialogResult)> accept) {
+  auto* parent_widget = views::Widget::GetWidgetForNativeWindow(parent);
+  if (!parent_widget) {
     return;
   }
+  const bool is_new_profile = !profile;
   auto delegate = std::make_unique<views::DialogDelegate>();
   delegate->SetTitle(is_new_profile ? u"New profile" : u"Edit profile");
   delegate->SetModalType(ui::mojom::ModalType::kWindow);
@@ -573,8 +556,7 @@ void ShowDialogWithEncryptor(
       parent_widget->GetWorkAreaBoundsInScreen().height() - 160, 100, 480);
   auto* contents =
       delegate->SetContentsView(std::make_unique<ProfileDialogContents>(
-          profile ? profile->GetPrefs() : nullptr, name, std::move(encryptor),
-          max_page_height));
+          profile ? profile->GetPrefs() : nullptr, name, max_page_height));
   delegate->SetAcceptCallbackWithClose(base::BindRepeating(
       &ProfileDialogContents::PrepareToAccept, base::Unretained(contents)));
   delegate->SetButtonEnabled(ui::mojom::DialogButton::kOk,
@@ -594,19 +576,6 @@ void ShowDialogWithEncryptor(
             }
           },
           base::Unretained(contents), std::move(accept)));
-}
-
-}  // namespace
-
-void ShowProfileDialog(gfx::NativeWindow parent,
-                       Profile* profile,
-                       const std::u16string& name,
-                       base::OnceCallback<void(ProfileDialogResult)> accept) {
-  auto* parent_widget = views::Widget::GetWidgetForNativeWindow(parent);
-  g_browser_process->os_crypt_async()->GetInstance(base::BindOnce(
-      &ShowDialogWithEncryptor, parent_widget->GetWeakPtr(), !profile,
-      profile ? profile->GetWeakPtr() : base::WeakPtr<Profile>(), name,
-      std::move(accept)));
 }
 
 }  // namespace profile_workspace_spike

@@ -18,24 +18,15 @@ namespace net {
 class AuthChallengeInfo;
 }
 
-namespace os_crypt_async {
-class Encryptor;
-}
-
 namespace profile_http_proxy {
 
 // Returns a validation message, or an empty string on success. If `config` is
-// supplied, also builds the proxy pref, encrypting any credentials with
-// OSCrypt.
-std::u16string Parse(std::u16string_view text,
-                     const os_crypt_async::Encryptor& encryptor,
-                     base::DictValue* config = nullptr);
+// supplied, also builds the proxy pref with any credentials in plain text.
+std::u16string Parse(std::u16string_view text, base::DictValue* config = nullptr);
 
 // Reads the user's workspace setting, even when a higher-priority proxy is
-// active. Returns false if the stored credentials cannot be decrypted.
-bool Read(const PrefService& prefs,
-          const os_crypt_async::Encryptor& encryptor,
-          std::u16string& text);
+// active.
+std::u16string Read(const PrefService& prefs);
 
 // Returns whether the workspace HTTP proxy is the active baseline setting.
 bool IsActive(const PrefService& prefs);
@@ -43,13 +34,13 @@ bool IsActive(const PrefService& prefs);
 // Replaces the user setting and clears cached credentials for the old proxy.
 void Save(Profile& profile, base::DictValue config);
 
-// Returns true if the workspace handled this challenge (including a rejected
-// retry). Otherwise leave authentication to the normal browser flow.
+// Runs `callback` synchronously and returns true if the workspace handles this
+// challenge (including a rejected retry). Otherwise leaves `callback` intact.
 bool MaybeRespondToAuth(
     Profile& profile,
     const net::AuthChallengeInfo& challenge,
     bool first_auth_attempt,
-    content::LoginDelegate::LoginAuthRequiredCallback callback);
+    content::LoginDelegate::LoginAuthRequiredCallback& callback);
 
 }  // namespace profile_http_proxy
 

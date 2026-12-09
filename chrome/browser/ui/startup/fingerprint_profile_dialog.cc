@@ -25,6 +25,7 @@
 #include "ui/base/models/simple_combobox_model.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/base/mojom/ui_base_types.mojom-shared.h"
+#include "ui/color/color_id.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -308,6 +309,10 @@ class ProfileDialogContents : public views::View,
       (*field)->SetController(this);
     }
     tabs->AddTab(u"Fingerprint", ScrollPage(std::move(page), max_page_height));
+    // Says why Create / Save is disabled. Blank but present when it is not, so
+    // the dialog does not change size.
+    error_ = AddChildView(std::make_unique<views::Label>(u" "));
+    error_->SetEnabledColor(ui::kColorSysError);
     UpdateControls();
   }
 
@@ -428,6 +433,12 @@ class ProfileDialogContents : public views::View,
     screen_height_->SetInvalid(enabled && custom_screen &&
                                !ReadScreenDimension(screen_height_));
     can_accept_ = !enabled || (valid_ua && valid_screen);
+    error_->SetText(
+        can_accept_ ? u" "
+        : !valid_ua
+            ? u"Fingerprint tab: enter a User Agent, or choose Default."
+            : u"Fingerprint tab: enter screen width and height, or follow "
+              u"the device.");
     if (auto* widget = GetWidget(); widget && widget->widget_delegate()) {
       widget->widget_delegate()->AsDialogDelegate()->SetButtonEnabled(
           ui::mojom::DialogButton::kOk, can_accept_);
@@ -441,6 +452,7 @@ class ProfileDialogContents : public views::View,
   }
 
   bool can_accept_ = true;
+  raw_ptr<views::Label> error_ = nullptr;
   const std::vector<std::string> languages_ = Languages();
   const std::vector<std::string> timezones_ = TimeZones();
   raw_ptr<views::Textfield> name_ = nullptr;

@@ -28,6 +28,10 @@
 #include "chrome/browser/extensions/api/messaging/native_messaging_logging.h"
 #include "chrome/browser/extensions/api/messaging/native_process_launcher.h"
 #include "chrome/browser/profiles/profile.h"
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
+#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#endif
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -110,6 +114,14 @@ std::unique_ptr<NativeMessageHost> NativeMessageHost::Create(
     const std::string& native_host_name,
     bool allow_user_level,
     std::string* error_message) {
+#if BUILDFLAG(IS_MAC)
+  if (native_host_name == motion_ipc::kBootstrapHost) {
+    auto host = motion_ipc::CreateBootstrapHost(
+        Profile::FromBrowserContext(browser_context), source_extension_id);
+    if (!host) *error_message = kForbiddenError;
+    return host;
+  }
+#endif
   return NativeMessageProcessHost::CreateWithLauncher(
       source_extension_id, native_host_name,
       NativeProcessLauncher::CreateDefault(

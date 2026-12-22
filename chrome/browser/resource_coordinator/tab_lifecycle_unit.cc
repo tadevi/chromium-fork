@@ -42,6 +42,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/common/content_features.h"
 #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
 #include "url/gurl.h"
@@ -360,7 +361,16 @@ void TabLifecycleUnitSource::TabLifecycleUnit::
 bool TabLifecycleUnitSource::TabLifecycleUnit::Discard(
     LifecycleUnitDiscardReason reason,
     uint64_t tab_memory_footprint_estimate) {
-  if (IsDiscardBlockedByFeature(reason)) {
+  const bool foreground_rendered =
+      content::IsWebContentsForegroundRenderingEnabled(*web_contents());
+  // Foreground rendering does not imply that the tab is selected in native UI.
+  // Only urgent pressure can reclaim an unselected and unprotected tab.
+  if (IsDiscardBlockedByFeature(reason) ||
+      (foreground_rendered && reason != LifecycleUnitDiscardReason::EXTERNAL &&
+       (reason != LifecycleUnitDiscardReason::URGENT ||
+        !IsAutoDiscardable() || !tab_strip_model_ ||
+        tab_strip_model_->GetActiveWebContents() == web_contents() ||
+        web_contents()->GetVisibility() == content::Visibility::VISIBLE))) {
     return false;
   }
 

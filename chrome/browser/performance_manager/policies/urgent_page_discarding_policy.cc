@@ -97,6 +97,9 @@ void UrgentPageDiscardingPolicy::OnPassedToGraph(Graph* graph) {
 
 void UrgentPageDiscardingPolicy::OnTakenFromGraph(Graph* graph) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+#if BUILDFLAG(IS_MAC)
+  critical_pressure_timer_.Stop();
+#endif
 #if BUILDFLAG(IS_WIN)
   if (monitor_) {
     monitor_observation_.Reset();
@@ -155,6 +158,14 @@ void UrgentPageDiscardingPolicy::DisableForTesting() {
   g_disabled_for_testing = true;
 }
 
+void UrgentPageDiscardingPolicy::OnUpdateMemoryLimit() {
+#if BUILDFLAG(IS_MAC)
+  if (memory_limit() > base::MemoryLimit::CriticalPressureThreshold()) {
+    critical_pressure_timer_.Stop();
+  }
+#endif
+}
+
 void UrgentPageDiscardingPolicy::OnReleaseMemory() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
 
@@ -169,7 +180,17 @@ void UrgentPageDiscardingPolicy::OnReleaseMemory() {
     return;
   }
 
+#if BUILDFLAG(IS_MAC)
+  // Avoid discarding for a brief pressure spike. A recovery notification
+  // cancels the timer, and repeated releases cannot shorten the grace period.
+  if (!critical_pressure_timer_.IsRunning()) {
+    critical_pressure_timer_.Start(
+        FROM_HERE, base::Seconds(5), this,
+        &UrgentPageDiscardingPolicy::HandleMemoryPressureEvent);
+  }
+#else
   HandleMemoryPressureEvent();
+#endif
 }
 
 void UrgentPageDiscardingPolicy::OnAvailableMemoryUpdated(

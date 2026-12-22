@@ -502,6 +502,7 @@ source_set("browser_sources") {
     "web_contents_capability_type.h",
     "web_contents_delegate.cc",
     "web_contents_delegate.h",
+    "web_contents_foreground_rendering.h",
     "web_contents_geolocation.h",
     "web_contents_guard.cc",
     "web_contents_guard.h",

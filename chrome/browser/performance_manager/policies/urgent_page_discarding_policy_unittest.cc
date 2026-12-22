@@ -162,6 +162,9 @@ class UrgentPageDiscardingPolicyTest
     test_memory_consumer_registry_.NotifyUpdateMemoryLimitAndReleaseAsync(
         memory_limit, task_env().QuitClosure());
     task_env().RunUntilQuit();
+#if BUILDFLAG(IS_MAC)
+    AdvanceClock(base::Seconds(5));
+#endif
   }
 
   base::TestMemoryConsumerRegistry test_memory_consumer_registry_;

@@ -119,6 +119,7 @@
 #include "chrome/browser/ui/side_panel/side_panel_enums.h"
 #include "chrome/browser/ui/side_panel/side_panel_registry.h"
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+#include "chrome/browser/ui/startup/motion_browser_view_spike.h"
 #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
 #include "chrome/browser/ui/tabs/features.h"
 #include "chrome/browser/ui/tabs/organizer/organizer_panel_controller.h"
@@ -300,6 +301,7 @@
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/common/content_features.h"
 #include "content/public/common/content_switches.h"
 #include "content/public/common/drop_data.h"
@@ -1458,6 +1460,9 @@ void BrowserView::SetWorkspaceToolbarHost(views::View* host) {
 // BrowserView, BrowserWindow implementation:
 
 void BrowserView::Show() {
+  if (motion_browser_view_spike::Enabled()) {
+    return;
+  }
   // Attempts to show closed windows should no-op.
   if (browser_widget_->IsClosed()) {
     return;
@@ -1547,6 +1552,9 @@ void BrowserView::Show() {
 }
 
 void BrowserView::ShowInactive() {
+  if (motion_browser_view_spike::Enabled()) {
+    return;
+  }
   // A background request adds no native window for workspace owners.
   if (workspace_activation_callback_ || browser_widget_->IsClosed() ||
       browser_widget_->IsVisible()) {
@@ -1617,6 +1625,9 @@ void BrowserView::Close() {
 }
 
 void BrowserView::Activate() {
+  if (motion_browser_view_spike::Enabled()) {
+    return;
+  }
   if (browser_widget_->IsClosed()) {
     // Since the activation is asynchronous, it's possible that the browser has
     // been closed before the activation is ready, in this case, we don't have
@@ -3602,11 +3613,19 @@ void BrowserView::OnTabStripModelChanged(
     }
   }
 
+  const bool foreground_rendering = motion_browser_view_spike::Enabled();
+  if (foreground_rendering && change.type() == TabStripModelChange::kReplaced) {
+    content::SetWebContentsForegroundRendering(
+        *change.GetReplace()->new_contents, true);
+  }
   if (change.type() != TabStripModelChange::kInserted) {
     return;
   }
 
   for ([[maybe_unused]] const auto& contents : change.GetInsert()->contents) {
+    if (foreground_rendering) {
+      content::SetWebContentsForegroundRendering(*contents.contents, true);
+    }
 #if defined(USE_AURA)
     // WebContents inserted in tabs might not have been added to the root
     // window yet. Per http://crbug.com/41089037 add them now since drawing the
@@ -4708,6 +4727,12 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
 }
 
 int BrowserView::NonClientHitTest(const gfx::Point& point) {
+  if (workspace_toolbar_host_) {
+    // AppKit can hit-test the owner window while restoring it from the Dock.
+    // Its toolbar lives in the Workspace widget, not in this view hierarchy.
+    // The Workspace frame handles its own caption and toolbar hit-testing.
+    return views::ClientView::NonClientHitTest(point);
+  }
 #if BUILDFLAG(IS_MAC)
   // The top container while in immersive fullscreen on macOS lives in another
   // Widget (OverlayWidgetMac). This means that BrowserView does not need to

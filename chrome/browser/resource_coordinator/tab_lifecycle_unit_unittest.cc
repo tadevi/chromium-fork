@@ -45,6 +45,7 @@
 #include "components/performance_manager/public/performance_manager.h"
 #include "components/performance_manager/test_support/test_harness_helper.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/common/content_features.h"
 #include "content/public/common/referrer.h"
 #include "content/public/test/mock_render_process_host.h"
@@ -237,6 +238,20 @@ TEST_F(TabLifecycleUnitTest, CanDiscardByDefault) {
   TabLifecycleUnit tab_lifecycle_unit(GetTabLifecycleUnitSource(),
                                       web_contents_, tab_strip_model_.get());
   ExpectCanDiscardTrueAllReasons(&tab_lifecycle_unit);
+}
+
+TEST_F(TabLifecycleUnitTest, ForegroundRenderingBlocksAutomaticDiscard) {
+  TabLifecycleUnit lifecycle_unit(GetTabLifecycleUnitSource(), web_contents_,
+                                 tab_strip_model_.get());
+  content::SetWebContentsForegroundRendering(*web_contents_, true);
+  for (const auto reason : {LifecycleUnitDiscardReason::URGENT,
+                            LifecycleUnitDiscardReason::PROACTIVE,
+                            LifecycleUnitDiscardReason::SUGGESTED,
+                            LifecycleUnitDiscardReason::FROZEN_WITH_GROWING_MEMORY}) {
+    EXPECT_FALSE(lifecycle_unit.Discard(reason, 0));
+    EXPECT_NE(lifecycle_unit.GetTabState(), ::mojom::LifecycleUnitState::DISCARDED);
+  }
+  content::SetWebContentsForegroundRendering(*web_contents_, false);
 }
 
 TEST_F(TabLifecycleUnitTest, AutoDiscardable) {

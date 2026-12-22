@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/check_op.h"
+#include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -57,6 +58,7 @@
 #include "chrome/browser/ui/views/tabs/tab.h"
 #include "chrome/browser/ui/views/tabs/tab_strip.h"
 #include "chrome/browser/ui/views/tabs/tab_style_views.h"
+#include "chrome/common/chrome_constants.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -68,6 +70,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/base_window.h"
 #include "ui/base/menu_source_utils.h"
@@ -120,19 +123,12 @@ void AddBlankTab(BrowserWindowInterface* browser, bool foreground) {
                    NavigateParams::WindowAction::kNoAction);
 }
 
-BrowserWindowInterface* CreateOwner(Profile& profile, int initial_tabs = 1) {
+BrowserWindowInterface* CreateOwner(Profile& profile) {
   BrowserWindowCreateParams params(profile, /*from_user_gesture=*/false);
-  // Real Browser / tabs (including TabHelpers and extensions), but no stock
-  // window is shown. Don't interfere with normal session restore in the spike.
+  // Workspace starts with empty tab strips, without restoring old sessions.
   params.omit_from_session_restore = true;
   params.should_trigger_session_restore = false;
-  auto* browser = CreateBrowserWindow(std::move(params));
-  if (browser) {
-    for (int i = 0; i < initial_tabs; ++i) {
-      AddBlankTab(browser, /*foreground=*/i == 0);
-    }
-  }
-  return browser;
+  return CreateBrowserWindow(std::move(params));
 }
 
 // Stock drag and menu actions can create windows or detach WebContents. The
@@ -592,6 +588,17 @@ class WorkspaceView : public views::View,
       TabStripModel* tabs,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override {
+    if (change.type() == TabStripModelChange::kRemoved) {
+      tab_removed_ = true;
+      for (const auto& tab : change.GetRemove()->contents) {
+        if (tab.remove_reason == TabRemovedReason::kInsertedIntoOtherTabStrip) {
+          content::SetWebContentsForegroundRendering(*tab.contents, false);
+        }
+      }
+    } else if (change.type() == TabStripModelChange::kReplaced) {
+      content::SetWebContentsForegroundRendering(
+          *change.GetReplace()->old_contents, false);
+    }
     if (change.type() == TabStripModelChange::kInserted ||
         change.type() == TabStripModelChange::kRemoved) {
       for (auto& owner : owners_) {
@@ -685,6 +692,7 @@ class WorkspaceView : public views::View,
       if (owner.view) {
         owner.view->SetWorkspaceActivationCallback({});
       }
+      SetOwnerForegroundRendering(owner, false);
       owner = {};
     }
     strip_->RemoveAllChildViews();
@@ -699,6 +707,18 @@ class WorkspaceView : public views::View,
     base::WeakPtr<BrowserView> view = {};
     bool tab_count_changed = false;
   };
+
+  static void SetOwnerForegroundRendering(const Owner& owner, bool enabled) {
+    if (!owner.tabs) {
+      return;
+    }
+    for (int index = 0; index < owner.tabs->count(); ++index) {
+      auto* contents = owner.tabs->GetWebContentsAt(index);
+      if (!enabled || !contents->WasDiscarded()) {
+        content::SetWebContentsForegroundRendering(*contents, enabled);
+      }
+    }
+  }
 
   static std::u16string ProfileLabel(Profile& profile) {
     auto* entry = g_browser_process->profile_manager()
@@ -740,7 +760,7 @@ class WorkspaceView : public views::View,
   }
 
   void AttachStartupProfile(Profile* profile) {
-    AttachProfile(profile);
+    AttachProfile(/*add_blank_tab=*/false, profile);
     OpenNextStartupProfile();
   }
 
@@ -928,7 +948,7 @@ class WorkspaceView : public views::View,
   }
 
   void AttachDeletionFallback(const base::FilePath& path, Profile* fallback) {
-    AttachProfile(fallback);
+    AttachProfile(/*add_blank_tab=*/true, fallback);
     if (fallback &&
         std::ranges::any_of(owners_, [fallback](const Owner& owner) {
           return owner.browser && owner.browser->GetProfile() == fallback &&
@@ -1026,7 +1046,7 @@ class WorkspaceView : public views::View,
                                            CONTENT_SETTING_BLOCK);
       }
     }
-    AttachProfile(profile);
+    AttachProfile(/*add_blank_tab=*/true, profile);
   }
 
   void OpenProfile(const base::FilePath& path) {
@@ -1047,25 +1067,40 @@ class WorkspaceView : public views::View,
     profile_loading_ = true;
     manager->LoadProfileByPath(path, /*incognito=*/false,
                                base::BindOnce(&WorkspaceView::AttachProfile,
-                                              weak_factory_.GetWeakPtr()));
+                                              weak_factory_.GetWeakPtr(),
+                                              /*add_blank_tab=*/true));
   }
 
-  void AttachProfile(Profile* profile) {
+  void AttachProfile(bool add_blank_tab, Profile* profile) {
     profile_loading_ = false;
     if (!profile || !profile->IsRegularProfile()) {
       LOG(ERROR) << "Workspace could not open the local profile";
       return;
     }
+    for (size_t i = 0; i < owners_.size(); ++i) {
+      if (owners_[i].browser && owners_[i].browser->GetProfile() == profile) {
+        if (add_blank_tab && owners_[i].tabs->empty()) {
+          AddBlankTab(owners_[i].browser, /*foreground=*/true);
+        }
+        ActivateOwnerWindow(i);
+        return;
+      }
+    }
     auto* browser = CreateOwner(*profile);
     if (!browser) {
       return;
+    }
+    if (add_blank_tab) {
+      AddBlankTab(browser, /*foreground=*/true);
     }
     const auto i = owners_.size();
     auto* tabs = browser->GetTabStripModel();
     owners_.push_back({browser, tabs, ProfileLabel(*profile)});
     tabs->AddObserver(this);
     CreateGroup(i);
-    ActivateOwnerWindow(i);
+    if (add_blank_tab) {
+      ActivateOwnerWindow(i);
+    }
   }
 
   content::WebContents* ActiveContents() const {
@@ -1121,6 +1156,11 @@ class WorkspaceView : public views::View,
 
   void Update() {
     update_queued_ = false;
+    if (enable_foreground_rendering_) {
+      for (const auto& owner : owners_) {
+        SetOwnerForegroundRendering(owner, true);
+      }
+    }
     if (!ActiveContents()) {
       for (size_t i = 0; i < owners_.size(); ++i) {
         if (owners_[i].tabs && owners_[i].tabs->GetActiveWebContents()) {
@@ -1130,29 +1170,30 @@ class WorkspaceView : public views::View,
       }
     }
     auto* contents = ActiveContents();
-    if (!contents) {
-      // No owner has a tab left. Close the workspace, whose close callback
-      // requests normal shutdown of this isolated Chromium instance.
+    if (std::exchange(tab_removed_, false) && !contents) {
+      // An empty workspace is valid at startup, but closing the last tab
+      // still exits through the workspace close callback.
       GetWidget()->Close();
       return;
     }
-    const bool switched = page_->web_contents() != contents;
-    if (switched) {
+    if (page_->web_contents() != contents) {
       page_->SetWebContents(nullptr);
-      // Workspace is a presentation host, not a tab owner. Detach the
-      // contents from its hidden stock view before attaching it here.
-      auto* browser = owners_[owner_index_].browser.get();
-      CHECK_EQ(contents->GetBrowserContext(), browser->GetProfile());
-      if (auto* view = BrowserView::GetBrowserViewForBrowser(browser)) {
-        auto* previous_host = view->GetActiveContentsWebView();
-        if (previous_host->web_contents() == contents) {
-          previous_host->SetWebContents(nullptr);
+      if (contents) {
+        // Workspace is a presentation host, not a tab owner. Detach the
+        // contents from its hidden stock view before attaching it here.
+        auto* browser = owners_[owner_index_].browser.get();
+        CHECK_EQ(contents->GetBrowserContext(), browser->GetProfile());
+        if (auto* view = BrowserView::GetBrowserViewForBrowser(browser)) {
+          auto* previous_host = view->GetActiveContentsWebView();
+          if (previous_host->web_contents() == contents) {
+            previous_host->SetWebContents(nullptr);
+          }
         }
+        page_->SetWebContents(contents);
       }
-      page_->SetWebContents(contents);
     }
 
-    const auto& active_view = owners_[owner_index_].view;
+    const auto active_view = contents ? owners_[owner_index_].view : nullptr;
     if (toolbar_owner_.get() != active_view.get()) {
       if (toolbar_owner_) {
         toolbar_owner_->SetWorkspaceToolbarHost(nullptr);
@@ -1190,6 +1231,12 @@ class WorkspaceView : public views::View,
         base::BindRepeating(&WorkspaceView::OpenTab, base::Unretained(this),
                             owner_index)));
     owner.group = group;
+    // Keep Default directly after the profile menu, even if Chromium loaded
+    // another profile first. Owner indices still follow creation order.
+    if (owner.browser->GetProfile()->GetPath().BaseName().MaybeAsASCII() ==
+        chrome::kInitialProfile) {
+      strip_->ReorderChildView(group, 1);
+    }
 
     auto controller =
         std::make_unique<WorkspaceTabStripController>(owner.tabs, browser_view);
@@ -1214,6 +1261,9 @@ class WorkspaceView : public views::View,
   base::RepeatingTimer loading_timer_;
   base::TimeTicks loading_start_;
   std::vector<Owner> owners_;
+  const bool enable_foreground_rendering_ =
+      !base::CommandLine::ForCurrentProcess()->HasSwitch(
+          "disable-workspace-foreground-rendering");
   size_t owner_index_ = 0;
   raw_ptr<views::View> strip_ = nullptr;
   raw_ptr<views::ImageButton> profile_menu_button_ = nullptr;
@@ -1226,6 +1276,7 @@ class WorkspaceView : public views::View,
   raw_ptr<views::WebView> page_ = nullptr;
   base::WeakPtr<BrowserView> toolbar_owner_;
   bool update_queued_ = false;
+  bool tab_removed_ = false;
   bool focus_address_ = false;
   base::WeakPtrFactory<WorkspaceView> weak_factory_{this};
 };
@@ -1243,7 +1294,7 @@ void ShowWorkspace(std::unique_ptr<ScopedKeepAlive> keep_alive,
                            : nullptr;
   g_browser_process->local_state()->SetBoolean(kInitializedPref, true);
   auto delegate = std::make_unique<views::WidgetDelegate>();
-  delegate->SetTitle(u"Profile Workspace Prototype — no real logins");
+  delegate->SetTitle(u"Profile Workspace");
   delegate->SetCanResize(true);
   delegate->SetCanMaximize(true);
   auto* view = delegate->SetContentsView(

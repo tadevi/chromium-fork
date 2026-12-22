@@ -178,6 +178,7 @@
 #include "content/public/browser/user_browser_context.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_geolocation.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "content/public/browser/web_ui_controller.h"
 #include "content/public/browser/webid/federated_embedder_login_request.h"
@@ -294,6 +295,8 @@
 namespace content {
 
 namespace {
+
+const int kForegroundRenderingKey = 0;
 
 // These values are persisted to logs. Entries should not be renumbered and
 // numeric values should never be reused.
@@ -4510,6 +4513,11 @@ void WebContentsImpl::Stop() {
 void WebContentsImpl::SetPageFrozen(bool frozen) {
   TRACE_EVENT1("content", "WebContentsImpl::SetPageFrozen", "frozen", frozen);
 
+  // The renderer treats an opted-in page as foreground even when its native
+  // view is hidden.
+  if (frozen && GetUserData(&kForegroundRenderingKey)) {
+    return;
+  }
   // A visible page is never frozen.
   DCHECK_NE(Visibility::VISIBLE, GetVisibility());
 
@@ -5364,6 +5372,34 @@ void WebContentsImpl::FullscreenFrameSetUpdated() {
   }
 }
 
+bool IsWebContentsForegroundRenderingEnabled(const WebContents& contents) {
+  return contents.GetUserData(&kForegroundRenderingKey) != nullptr;
+}
+
+void SetWebContentsForegroundRendering(WebContents& contents, bool enabled) {
+  if (IsWebContentsForegroundRenderingEnabled(contents) == enabled) {
+    return;
+  }
+  if (enabled) {
+    contents.SetUserData(&kForegroundRenderingKey,
+                         std::make_unique<base::SupportsUserData::Data>());
+  } else {
+    contents.RemoveUserData(&kForegroundRenderingKey);
+  }
+  // Reapply renderer visibility without changing the native visibility or
+  // recording user activity. A visible page is already fully rendered.
+  switch (contents.GetVisibility()) {
+    case Visibility::VISIBLE:
+      break;
+    case Visibility::HIDDEN:
+      contents.WasHidden();
+      break;
+    case Visibility::OCCLUDED:
+      contents.WasOccluded();
+      break;
+  }
+}
+
 PageVisibilityState WebContentsImpl::CalculatePageVisibilityState(
     Visibility visibility) const {
   // Only hide the page if there are no entities capturing screenshots
@@ -5380,7 +5416,9 @@ PageVisibilityState WebContentsImpl::CalculatePageVisibilityState(
   // and possibly other elements on the page like canvas, to keep the picture in
   // picture window up to date.
   if (visibility == Visibility::VISIBLE || visible_capturer_count_ > 0 ||
-      web_contents_visible_in_vr) {
+      web_contents_visible_in_vr ||
+      (GetUserData(&kForegroundRenderingKey) &&
+       !primary_frame_tree_.root()->was_discarded())) {
     return PageVisibilityState::kVisible;
   } else if ((!did_first_set_visible_ && initially_hidden_but_painting_) ||
              hidden_capturer_count_ > 0 || has_picture_in_picture_video_ ||

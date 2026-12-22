@@ -16,6 +16,7 @@
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/i18n/rtl.h"
+#include "base/logging.h"
 #include "base/mac/mac_util.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/path_service.h"
@@ -34,6 +35,8 @@
 #include "chrome/browser/mac/metrics.h"
 #include "chrome/browser/ui/cocoa/main_menu_builder.h"
 #include "chrome/browser/ui/cocoa/renderer_context_menu/chrome_swizzle_services_menu_updater.h"
+#include "chrome/browser/ui/startup/motion_browser_view_spike.h"
+#include "chrome/browser/ui/startup/motion_ipc.h"
 #include "chrome/browser/updater/updater.h"
 #include "chrome/common/channel_info.h"
 #include "chrome/common/chrome_paths.h"
@@ -100,6 +103,12 @@ int ChromeBrowserMainPartsMac::PreEarlyInitialization() {
 
 void ChromeBrowserMainPartsMac::PreCreateMainMessageLoop() {
   ChromeBrowserMainPartsPosix::PreCreateMainMessageLoop();
+
+  if (motion_browser_view_spike::Enabled()) {
+    // The app waits for this acknowledgement before requesting any tabs.
+    CHECK([NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited]);
+    LOG(INFO) << "MOTION_BROWSER_VIEW_1";
+  }
 
   // ChromeBrowserMainParts should have loaded the resource bundle by this
   // point (needed to load the nib).
@@ -193,8 +202,10 @@ void ChromeBrowserMainPartsMac::PostBrowserStart() {
   ChromeBrowserMainPartsPosix::PostBrowserStart();
 
   browser_actuator::MaybeSweepProfileRegistryOnStartup();
+  motion_ipc::Start();
 }
 
 void ChromeBrowserMainPartsMac::DidEndMainMessageLoop() {
+  motion_ipc::Stop();
   [AppController.sharedController didEndMainMessageLoop];
 }

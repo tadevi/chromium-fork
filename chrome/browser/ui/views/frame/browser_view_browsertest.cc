@@ -143,6 +143,7 @@
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/base/interaction/element_tracker.h"
+#include "ui/base/hit_test.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/models/dialog_model.h"
 #include "ui/base/ozone_buildflags.h"
@@ -163,6 +164,7 @@
 #include "ui/views/test/widget_activation_waiter.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 #include "ui/views/window/dialog_client_view.h"
 #include "url/url_constants.h"
 
@@ -723,6 +725,25 @@ IN_PROC_BROWSER_TEST_F(BrowserViewTest, BrowserView) {
                 ui::kColorIcon));
   EXPECT_TRUE(customize_chrome_action->GetEnabled());
 }
+
+#if BUILDFLAG(IS_MAC)
+IN_PROC_BROWSER_TEST_F(BrowserViewTest, HitTestWithToolbarInWorkspaceWidget) {
+  views::Widget workspace;
+  workspace.Init(views::Widget::InitParams(
+      views::Widget::InitParams::CLIENT_OWNS_WIDGET,
+      views::Widget::InitParams::TYPE_WINDOW));
+  auto* host = workspace.SetContentsView(std::make_unique<views::View>());
+  auto* owner = browser_view();
+  views::test::RunScheduledLayout(owner);
+  owner->SetWorkspaceToolbarHost(host);
+
+  // Hit testing below the owner's tab strip must not try to convert from the
+  // reparented toolbar across the two top-level native widgets.
+  EXPECT_EQ(HTCLIENT, owner->NonClientHitTest(owner->bounds().CenterPoint()));
+
+  owner->SetWorkspaceToolbarHost(nullptr);
+}
+#endif  // BUILDFLAG(IS_MAC)
 
 // Test the find bar's bounding box when the location bar is visible.
 IN_PROC_BROWSER_TEST_F(BrowserViewTest, FindBarBoundingBoxLocationBar) {

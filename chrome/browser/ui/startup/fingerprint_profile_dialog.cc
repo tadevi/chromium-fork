@@ -16,6 +16,8 @@
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
@@ -23,13 +25,16 @@
 #include "chrome/browser/net/profile_http_proxy.h"
 #include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/startup/profile_dialog_data.h"
+#include "chrome/browser/ui/startup/profile_dialog_proxy_location.h"
+#include "chrome/browser/ui/startup/profile_dialog_user_agents.h"
 #include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "third_party/icu/source/common/unicode/strenum.h"
-#include "third_party/icu/source/i18n/unicode/timezone.h"
 #include "ui/base/ime/text_input_type.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/simple_combobox_model.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/base/mojom/ui_base_types.mojom-shared.h"
@@ -39,7 +44,9 @@
 #include "ui/gfx/geometry/size.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/button/checkbox.h"
+#include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/combobox/combobox.h"
+#include "ui/views/controls/editable_combobox/editable_combobox.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/tabbed_pane/tabbed_pane.h"
@@ -96,36 +103,80 @@ std::vector<std::string> Languages() {
   return codes;
 }
 
-std::vector<std::string> TimeZones() {
-  UErrorCode status = U_ZERO_ERROR;
-  std::unique_ptr<icu::StringEnumeration> ids(
-      icu::TimeZone::createTimeZoneIDEnumeration(UCAL_ZONE_TYPE_CANONICAL,
-                                                 nullptr, nullptr, status));
-  std::vector<std::string> zones;
-  if (ids) {
-    while (const char* id = ids->next(nullptr, status)) {
-      zones.emplace_back(id);
+std::vector<TimeZoneChoice> PlaceChoices(
+    base::span<const TimeZoneChoice> timezones) {
+  std::vector<TimeZoneChoice> choices;
+  for (const auto& zone : timezones) {
+    if (!zone.id.empty() &&
+        std::ranges::any_of(ProfileDialogPlaces(), [&zone](const Place& place) {
+          return CanonicalTimeZone(place.zone) == zone.id;
+        })) {
+      auto choice = zone;
+      choice.label = zone.name + u"  [" + base::UTF8ToUTF16(zone.id) + u"]";
+      choices.push_back(std::move(choice));
     }
   }
-  std::ranges::sort(zones);
-  return zones;
+  std::ranges::sort(choices, {}, &TimeZoneChoice::name);
+  return choices;
 }
 
-std::string CanonicalTimeZone(const std::string* value) {
-  if (!value || value->empty()) {
-    return {};
+// EditableCombobox's built-in filter is prefix-only. Its supported callback /
+// mutable model mechanism provides substring search by city, country, ID and
+// compact offset, without modifying the shared Views control. The native menu
+// retains keyboard navigation, mouse selection and commit behavior.
+class SearchableProfilePicker : public views::EditableCombobox {
+  METADATA_HEADER(SearchableProfilePicker, views::EditableCombobox)
+
+ public:
+  explicit SearchableProfilePicker(std::vector<TimeZoneChoice> choices)
+      : choices_(std::move(choices)) {
+    auto model = std::make_unique<ui::SimpleComboboxModel>(
+        std::vector<ui::SimpleComboboxModel::Item>());
+    model_ = model.get();
+    SetModel(std::move(model));
+    views::EditableCombobox::SetCallback(base::BindRepeating(
+        &SearchableProfilePicker::Changed, base::Unretained(this)));
+    Changed();
   }
-  UErrorCode status = U_ZERO_ERROR;
-  icu::UnicodeString canonical;
-  UBool system_id = false;
-  icu::TimeZone::getCanonicalID(icu::UnicodeString::fromUTF8(*value), canonical,
-                                system_id, status);
-  std::string result;
-  if (U_SUCCESS(status) && system_id) {
-    canonical.toUTF8String(result);
+
+  void SetChangedCallback(base::RepeatingClosure callback) {
+    changed_ = std::move(callback);
   }
-  return result;
-}
+
+  const TimeZoneChoice* selected() const {
+    auto index = FindPickerChoice(choices_, GetText());
+    return index ? &choices_[*index] : nullptr;
+  }
+
+  void SelectId(std::string_view id) {
+    const auto it = std::ranges::find(choices_, id, &TimeZoneChoice::id);
+    // Preserve unsupported saved IDs as invalid text rather than silently
+    // replacing them with System on the next Save.
+    SetText(it != choices_.end() ? it->label : base::UTF8ToUTF16(id));
+  }
+
+ private:
+  void Changed() {
+    std::vector<ui::SimpleComboboxModel::Item> items;
+    const bool committed = selected();
+    for (const auto& choice : choices_) {
+      if (committed || MatchesPickerSearch(choice.label, GetText())) {
+        items.emplace_back(choice.label);
+      }
+    }
+    model_->UpdateItemList(std::move(items));
+    if (changed_) {
+      changed_.Run();
+    }
+  }
+
+  const std::vector<TimeZoneChoice> choices_;
+  raw_ptr<ui::SimpleComboboxModel> model_ = nullptr;
+  base::RepeatingClosure changed_;
+};
+
+BEGIN_METADATA(SearchableProfilePicker)
+END_METADATA
 
 int ReadScreenDimension(const views::Textfield* field) {
   int dimension;
@@ -224,10 +275,12 @@ views::Combobox* AddNumberChoice(views::View* parent,
 class ProfileDialogContents : public views::View,
                               public views::TextfieldController {
  public:
-  ProfileDialogContents(const PrefService* prefs,
+  ProfileDialogContents(Profile* profile,
                         const std::u16string& name,
                         int max_page_height)
-      : proxy_changed_(!prefs) {
+      : profile_(profile ? profile->GetWeakPtr() : nullptr),
+        proxy_changed_(!profile) {
+    const PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
     const bool is_new_profile = !prefs;
     const base::DictValue empty_settings;
     const auto& settings =
@@ -258,6 +311,38 @@ class ProfileDialogContents : public views::View,
     proxy_->SetPlaceholderText(
         u"host:port[:username:password] (empty: direct)");
     proxy_->SetController(this);
+    detect_ = AddRow(
+        general.get(), u"Proxy location",
+        std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&ProfileDialogContents::DetectProxyLocation,
+                                base::Unretained(this)),
+            u"Detect location from proxy"));
+    auto* detect_help = general->AddChildView(
+        std::make_unique<views::Label>(u"Uses saved proxy only. Save proxy "
+                                       u"edits and reopen before detecting."));
+    detect_help->SetMultiLine(true);
+    detect_help->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    detection_panel_ = general->AddChildView(Column(gfx::Insets()));
+    detection_text_ =
+        detection_panel_->AddChildView(std::make_unique<views::Label>());
+    detection_text_->SetMultiLine(true);
+    detection_text_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    detection_continue_ =
+        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&ProfileDialogContents::StartProxyDetection,
+                                base::Unretained(this)),
+            u"Continue"));
+    detection_apply_ =
+        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&ProfileDialogContents::ApplyProxyLocation,
+                                base::Unretained(this)),
+            u"Apply"));
+    detection_cancel_ =
+        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&ProfileDialogContents::CancelProxyDetection,
+                                base::Unretained(this)),
+            u"Cancel detection"));
+    detection_panel_->SetVisible(false);
     if (is_new_profile) {
       block_permissions_ =
           general->AddChildView(std::make_unique<views::Checkbox>(
@@ -292,12 +377,27 @@ class ProfileDialogContents : public views::View,
     user_agent_mode_->SetTooltipText(
         u"Custom text replaces the User-Agent and omits User-Agent Client "
         u"Hints.");
+    user_agent_random_ = user_agent_mode_->parent()->AddChildView(
+        std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&ProfileDialogContents::RandomUserAgent,
+                                base::Unretained(this)),
+            u"Random"));
     user_agent_ = AddText(rows_, u"Custom User Agent", user_agent);
     user_agent_->SetPlaceholderText(u"Printable ASCII, up to 512 characters");
     language_ = AddList(rows_, u"Language", u"Default", languages_,
                         settings.FindString("language"));
-    const auto timezone = CanonicalTimeZone(settings.FindString("timezone"));
-    timezone_ = AddList(rows_, u"Timezone", u"System", timezones_, &timezone);
+    const auto timezones = BuildTimeZoneChoices();
+    timezone_ = AddRow(rows_, u"Timezone",
+                       std::make_unique<SearchableProfilePicker>(timezones));
+    timezone_->SetPlaceholderText(
+        u"Search city, country, IANA id or UTC offset");
+    timezone_->SetTooltipText(
+        u"Standard UTC offsets; daylight saving applies automatically.");
+    const auto* saved_timezone = settings.FindString("timezone");
+    const auto canonical =
+        CanonicalTimeZone(saved_timezone ? *saved_timezone : "");
+    timezone_->SelectId(
+        !canonical.empty() || !saved_timezone ? canonical : *saved_timezone);
     const auto location = text("location");
     location_ =
         AddChoice(rows_, u"Location", {u"Ask", u"Allow", u"Block", u"Custom"},
@@ -307,6 +407,14 @@ class ProfileDialogContents : public views::View,
                                           : 0);
     location_->SetTooltipText(
         u"Custom replaces the coordinates after normal permission checks.");
+    place_ = AddRow(
+        rows_, u"Place",
+        std::make_unique<SearchableProfilePicker>(PlaceChoices(timezones)));
+    place_->SetPlaceholderText(
+        u"Search representative city or country (optional)");
+    also_timezone_ = AddRow(
+        rows_, u"", std::make_unique<views::Checkbox>(u"Also set timezone"));
+    also_timezone_->SetChecked(true);
     latitude_ = AddLocationField(rows_, u"Latitude", u"-90 to 90",
                                  settings.FindDouble("location_latitude"));
     longitude_ = AddLocationField(rows_, u"Longitude", u"-180 to 180",
@@ -381,6 +489,11 @@ class ProfileDialogContents : public views::View,
     // the dialog does not change size.
     error_ = AddChildView(std::make_unique<views::Label>(u" "));
     error_->SetEnabledColor(ui::kColorSysError);
+    error_->SetMultiLine(true);
+    timezone_->SetChangedCallback(update);
+    place_->SetChangedCallback(base::BindRepeating(
+        &ProfileDialogContents::PlaceChanged, base::Unretained(this)));
+    also_timezone_->GetViewAccessibility().SetName(u"Also set timezone");
     UpdateControls();
   }
 
@@ -398,7 +511,7 @@ class ProfileDialogContents : public views::View,
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override {
     gfx::Size size = views::View::CalculatePreferredSize(available_size);
-    size.set_width(540);
+    size.set_width(760);
     return size;
   }
 
@@ -406,6 +519,11 @@ class ProfileDialogContents : public views::View,
                        const std::u16string& new_contents) override {
     if (sender == proxy_) {
       proxy_changed_ = true;
+      CancelProxyDetection();
+    }
+    if (sender == latitude_ || sender == longitude_) {
+      // A manually edited coordinate no longer denotes a selected place.
+      place_->SetText(u"");
     }
     UpdateControls();
   }
@@ -417,7 +535,8 @@ class ProfileDialogContents : public views::View,
     if (!proxy_changed_ && !proxy_->GetText().empty()) {
       return true;
     }
-    return profile_http_proxy::Parse(proxy_->GetText(), &proxy_config_.emplace())
+    return profile_http_proxy::Parse(proxy_->GetText(),
+                                     &proxy_config_.emplace())
         .empty();
   }
 
@@ -454,7 +573,8 @@ class ProfileDialogContents : public views::View,
                                      user_agent_->GetText(), base::TRIM_ALL)));
     }
     settings.Set("language", SelectedValue(language_, languages_));
-    settings.Set("timezone", SelectedValue(timezone_, timezones_));
+    settings.Set("timezone", timezone_->selected() ? timezone_->selected()->id
+                                                   : std::string());
     static constexpr auto kLocationModes =
         std::to_array({"ask", "allow", "block", "custom"});
     settings.Set("location",
@@ -495,6 +615,134 @@ class ProfileDialogContents : public views::View,
   }
 
  private:
+  void RandomUserAgent() {
+    const auto agents = ProfileDialogUserAgents();
+    user_agent_mode_->SetSelectedIndex(1);
+    user_agent_->SetText(
+        base::ASCIIToUTF16(agents[base::RandGenerator(agents.size())]));
+    UpdateControls();
+  }
+
+  void PlaceChanged() {
+    if (const auto* choice = place_->selected()) {
+      for (const auto& place : ProfileDialogPlaces()) {
+        if (CanonicalTimeZone(place.zone) == choice->id) {
+          latitude_->SetText(base::NumberToString16(place.latitude));
+          longitude_->SetText(base::NumberToString16(place.longitude));
+          if (accuracy_->GetText().empty()) {
+            accuracy_->SetText(u"1000");
+          }
+          if (also_timezone_->GetChecked()) {
+            timezone_->SelectId(choice->id);
+          }
+          break;
+        }
+      }
+    }
+    UpdateControls();
+  }
+
+  bool HasSavedProxy() const {
+    return profile_ && profile_http_proxy::IsActive(*profile_->GetPrefs()) &&
+           profile_http_proxy::Read(*profile_->GetPrefs()) == proxy_->GetText();
+  }
+
+  void ShowDetectionPanel(const std::u16string& text,
+                          bool confirmation,
+                          bool result) {
+    detection_text_->SetText(text);
+    detection_continue_->SetVisible(confirmation);
+    detection_apply_->SetVisible(result);
+    detection_cancel_->SetVisible(true);
+    detection_panel_->SetVisible(true);
+    if (auto* widget = GetWidget()) {
+      InvalidateLayout();
+      widget->LayoutRootViewIfNecessary();
+    }
+  }
+
+  void DetectProxyLocation() {
+    if (!HasSavedProxy()) {
+      ShowDetectionPanel(
+          u"No saved profile proxy configured, or proxy has unsaved edits. "
+          u"Save a proxy and reopen this dialog before detecting.",
+          false, false);
+      return;
+    }
+    if (!detection_consent_) {
+      ShowDetectionPanel(
+          u"Send one HTTPS request through this profile's saved proxy to "
+          u"ipinfo.io (third party)? The service learns the proxy exit IP and "
+          u"ordinary HTTP/TLS metadata. No cookies, profile name, existing "
+          u"coordinates or proxy credentials are sent to that service.",
+          true, false);
+      return;
+    }
+    StartProxyDetection();
+  }
+
+  void StartProxyDetection() {
+    if (!HasSavedProxy() || detection_request_) {
+      return;
+    }
+    detection_consent_ = true;
+    detected_location_.reset();
+    ShowDetectionPanel(u"Detecting proxy location (10 second limit)…", false,
+                       false);
+    detection_request_ = std::make_unique<ProxyLocationRequest>(
+        base::BindOnce(&ProfileDialogContents::ProxyLocationReceived,
+                       weak_factory_.GetWeakPtr()));
+    UpdateControls();
+    detection_request_->Start(*profile_);
+  }
+
+  void ProxyLocationReceived(std::optional<ProxyLocation> result,
+                             std::u16string error) {
+    detection_request_.reset();
+    detected_location_ = std::move(result);
+    if (detected_location_) {
+      const auto canonical = detected_location_->timezone;
+      // The reply's timezone must also be representable by this picker.
+      const auto choices = BuildTimeZoneChoices();
+      if (std::ranges::find(choices, canonical, &TimeZoneChoice::id) ==
+          choices.end()) {
+        detected_location_.reset();
+        error =
+            u"Bad location reply: timezone is not a supported location zone.";
+      }
+    }
+    ShowDetectionPanel(detected_location_
+                           ? u"Proxy location found\n" +
+                                 DescribeProxyLocation(*detected_location_)
+                           : error,
+                       false, detected_location_.has_value());
+    UpdateControls();
+  }
+
+  void ApplyProxyLocation() {
+    if (!detected_location_ || !HasSavedProxy()) {
+      return;
+    }
+    enabled_->SetChecked(true);
+    location_->SetSelectedIndex(3);
+    place_->SetText(u"");
+    latitude_->SetText(base::NumberToString16(detected_location_->latitude));
+    longitude_->SetText(base::NumberToString16(detected_location_->longitude));
+    accuracy_->SetText(u"50000");
+    timezone_->SelectId(detected_location_->timezone);
+    detected_location_.reset();
+    ShowDetectionPanel(u"Applied to Fingerprint fields. Save to keep changes.",
+                       false, false);
+    UpdateControls();
+  }
+
+  void CancelProxyDetection() {
+    detection_request_.reset();
+    detected_location_.reset();
+    detection_panel_->SetVisible(false);
+    UpdateControls();
+  }
+
   std::optional<fingerprint_settings::CustomLocation> ReadLocationFields()
       const {
     const auto read = [](const views::Textfield& field, double* value) {
@@ -522,8 +770,7 @@ class ProfileDialogContents : public views::View,
     const bool custom_screen = screen_mode_->GetSelectedIndex() == 1u;
     const bool custom_webgl = metadata_->GetSelectedIndex() == 1u;
     bool layout_changed = false;
-    const auto show_row = [&layout_changed](views::Textfield* field,
-                                            bool show) {
+    const auto show_row = [&layout_changed](views::View* field, bool show) {
       views::View* row = field->parent();
       if (row->GetVisible() != show) {
         row->SetVisible(show);
@@ -533,6 +780,14 @@ class ProfileDialogContents : public views::View,
     show_row(user_agent_, custom_ua);
     const bool custom_location = location_->GetSelectedIndex() == 3u;
     const bool valid_location = !custom_location || ReadLocationFields();
+    show_row(place_, custom_location);
+    show_row(also_timezone_, custom_location);
+    const bool valid_place =
+        !custom_location || place_->GetText().empty() || place_->selected();
+    place_->SetInvalid(enabled && !valid_place);
+    const bool valid_timezone = timezone_->selected();
+    timezone_->SetInvalid(!valid_timezone);
+    detect_->SetEnabled(!detection_request_);
     for (views::Textfield* field :
          {latitude_.get(), longitude_.get(), accuracy_.get()}) {
       show_row(field, custom_location);
@@ -567,13 +822,17 @@ class ProfileDialogContents : public views::View,
                                !ReadScreenDimension(screen_height_));
     const auto proxy_error = profile_http_proxy::Parse(proxy_->GetText());
     proxy_->SetInvalid(!proxy_error.empty());
-    can_accept_ = proxy_error.empty() &&
+    can_accept_ = proxy_error.empty() && valid_timezone &&
                   (!enabled || (valid_ua && valid_screen && valid_location &&
-                                valid_exceptions));
+                                valid_place && valid_exceptions));
     error_->SetText(
         !proxy_error.empty() ? proxy_error
         : can_accept_        ? u" "
+        : !valid_timezone    ? u"Fingerprint tab: select a timezone search "
+                            u"result, or System (default)."
         : !valid_ua ? u"Fingerprint tab: enter a User Agent, or choose Default."
+        : !valid_place ? u"Select a Place search result, or clear Place to "
+                         u"enter coordinates manually."
         : !valid_location
             ? u"Enter latitude (±90), longitude (±180), and accuracy (≥0 m)."
         : !valid_exceptions
@@ -592,13 +851,22 @@ class ProfileDialogContents : public views::View,
     }
   }
 
+  base::WeakPtr<Profile> profile_;
   bool proxy_changed_;
+  bool detection_consent_ = false;
+  std::unique_ptr<ProxyLocationRequest> detection_request_;
+  std::optional<ProxyLocation> detected_location_;
+  raw_ptr<views::MdTextButton> detect_ = nullptr;
+  raw_ptr<views::View> detection_panel_ = nullptr;
+  raw_ptr<views::Label> detection_text_ = nullptr;
+  raw_ptr<views::MdTextButton> detection_continue_ = nullptr;
+  raw_ptr<views::MdTextButton> detection_apply_ = nullptr;
+  raw_ptr<views::MdTextButton> detection_cancel_ = nullptr;
   std::optional<base::DictValue> proxy_config_;
   raw_ptr<views::Textfield> proxy_ = nullptr;
   bool can_accept_ = true;
   raw_ptr<views::Label> error_ = nullptr;
   const std::vector<std::string> languages_ = Languages();
-  const std::vector<std::string> timezones_ = TimeZones();
   raw_ptr<views::Textfield> name_ = nullptr;
   raw_ptr<views::Combobox> color_ = nullptr;
   raw_ptr<views::Checkbox> block_permissions_ = nullptr;
@@ -607,7 +875,10 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Combobox> user_agent_mode_ = nullptr;
   raw_ptr<views::Textfield> user_agent_ = nullptr;
   raw_ptr<views::Combobox> language_ = nullptr;
-  raw_ptr<views::Combobox> timezone_ = nullptr;
+  raw_ptr<SearchableProfilePicker> timezone_ = nullptr;
+  raw_ptr<SearchableProfilePicker> place_ = nullptr;
+  raw_ptr<views::Checkbox> also_timezone_ = nullptr;
+  raw_ptr<views::MdTextButton> user_agent_random_ = nullptr;
   raw_ptr<views::Combobox> location_ = nullptr;
   raw_ptr<views::Textfield> latitude_ = nullptr;
   raw_ptr<views::Textfield> longitude_ = nullptr;
@@ -627,6 +898,7 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Combobox> webgpu_ = nullptr;
   raw_ptr<views::Combobox> cores_ = nullptr;
   raw_ptr<views::Combobox> memory_ = nullptr;
+  base::WeakPtrFactory<ProfileDialogContents> weak_factory_{this};
 };
 
 }  // namespace
@@ -648,9 +920,8 @@ void ShowProfileDialog(gfx::NativeWindow parent,
   // Leave room for native window chrome, tabs, and the dialog button row.
   const int max_page_height = std::clamp(
       parent_widget->GetWorkAreaBoundsInScreen().height() - 160, 100, 480);
-  auto* contents =
-      delegate->SetContentsView(std::make_unique<ProfileDialogContents>(
-          profile ? profile->GetPrefs() : nullptr, name, max_page_height));
+  auto* contents = delegate->SetContentsView(
+      std::make_unique<ProfileDialogContents>(profile, name, max_page_height));
   delegate->SetAcceptCallbackWithClose(base::BindRepeating(
       &ProfileDialogContents::PrepareToAccept, base::Unretained(contents)));
   delegate->SetButtonEnabled(ui::mojom::DialogButton::kOk,

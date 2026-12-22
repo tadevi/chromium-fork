@@ -18,6 +18,7 @@
 #include "chrome/browser/download/download_permission_request.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_contents/tab_util.h"
+#include "chrome/browser/ui/startup/motion_ipc_hidden_policy.h"
 #include "components/content_settings/core/browser/content_settings_utils.h"
 #include "components/content_settings/core/common/content_settings_constraints.h"
 #include "components/content_settings/core/common/content_settings_types.h"
@@ -582,6 +583,10 @@ void DownloadRequestLimiter::CanDownload(
     Callback callback) {
   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
 
+  if (motion_ipc::DenyHiddenUi()) {
+    std::move(callback).Run(false);
+    return;
+  }
   content::WebContents* originating_contents = web_contents_getter.Run();
   if (!originating_contents) {
     // The WebContents was closed, don't allow the download.

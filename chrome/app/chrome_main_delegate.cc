@@ -93,6 +93,9 @@
 #include "ui/base/resource/scoped_startup_resource_bundle.h"
 #include "ui/base/ui_base_switches.h"
 #include "ui/webui/buildflags.h"
+#if BUILDFLAG(IS_MAC) && !defined(BUILDING_CHROME_RENDERER)
+#include "chrome/browser/ui/startup/motion_ipc.h"
+#endif
 
 #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || \
     BUILDFLAG(IS_MAC)
@@ -1281,6 +1284,10 @@ void ChromeMainDelegate::SetupTracing() {
 }
 
 std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+#if BUILDFLAG(IS_MAC) && !defined(BUILDING_CHROME_RENDERER)
+  if (!motion_ipc::InitializeEarly())
+    return CHROME_RESULT_CODE_UNSUPPORTED_PARAM;
+#endif
   crash_reporter::InitializeCrashKeys();
 
 #if BUILDFLAG(IS_CHROMEOS)
@@ -1313,6 +1320,18 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
 
 #if !defined(BUILDING_CHROME_RENDERER)
   const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
+#if BUILDFLAG(IS_MAC)
+  // Workspace profiles share one visible tab, but scripts running in other
+  // tabs must not wait for the user to activate them. Keep hidden tabs hidden
+  // while removing timer and renderer priority throttling in Workspace mode.
+  if (is_browser && !command_line.HasSwitch("disable-profile-workspace") &&
+      !headless::IsHeadlessMode()) {
+    auto* workspace_command_line = base::CommandLine::ForCurrentProcess();
+    workspace_command_line->AppendSwitch(
+        switches::kDisableBackgroundTimerThrottling);
+    workspace_command_line->AppendSwitch(switches::kDisableRendererBackgrounding);
+  }
+#endif
 #if BUILDFLAG(IS_WIN)
   if (is_browser) {
     CHECK(!command_line.HasSwitch(switches::kChildModuleVersion));

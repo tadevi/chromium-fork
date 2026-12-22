@@ -21,7 +21,7 @@
 #include "third_party/icu/source/i18n/unicode/timezone.h"
 #include "third_party/icu/source/i18n/unicode/tznames.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 namespace {
 
 constexpr Place kPlaces[] = {
@@ -206,4 +206,4 @@ std::u16string DescribeProxyLocation(const ProxyLocation& location) {
          u"and timezone (accuracy: 50000 m). Save to keep changes.";
 }
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog

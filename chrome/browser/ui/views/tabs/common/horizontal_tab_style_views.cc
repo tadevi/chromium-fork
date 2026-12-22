@@ -357,15 +357,9 @@ std::optional<SkPath> HorizontalTabStyleViews::GetChildClipPath(
 }
 
 void HorizontalTabStyleViews::PaintTab(gfx::Canvas* canvas) const {
-  const auto* theme_provider = delegate_->GetView()->GetThemeProvider();
-  if (!theme_provider) {
-    // A tab strip hosted outside a BrowserWidget has the Chrome color mixer
-    // but no provider for profile theme images.
-    PaintTabBackground(canvas, IsHoverAnimationActive(), std::nullopt);
-    return;
-  }
   std::optional<int> active_tab_fill_id;
-  if (theme_provider->HasCustomImage(IDR_THEME_TOOLBAR)) {
+  if (delegate_->GetView()->GetThemeProvider()->HasCustomImage(
+          IDR_THEME_TOOLBAR)) {
     active_tab_fill_id = IDR_THEME_TOOLBAR;
   }
   BrowserFrameView* const browser_frame_view = GetBrowserFrameView();

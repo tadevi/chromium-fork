@@ -61,7 +61,7 @@ views::Widget* GetImmersiveFullscreenWidgetForEvent(
 
   // If the results window is not a child of the overlay widget we are not in
   // immersive fullscreen.
-  if (!browser_view || browser_view->overlay_widget() != parent_widget) {
+  if (browser_view->overlay_widget() != parent_widget) {
     return nullptr;
   }
 

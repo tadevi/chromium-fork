@@ -131,8 +131,6 @@
 #endif
 
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/ui/startup/profile_workspace_colors.h"
-#include "chrome/browser/ui/startup/profile_workspace_spike.h"
 #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
 #endif
 
@@ -1110,10 +1108,6 @@ void StartupBrowserCreator::RegisterLocalStatePrefs(
 #endif
   registry->RegisterBooleanPref(prefs::kSuppressUnsupportedOSWarning, false);
   registry->RegisterBooleanPref(prefs::kWasRestarted, false);
-#if BUILDFLAG(IS_MAC)
-  registry->RegisterBooleanPref(profile_workspace_spike::kInitializedPref,
-                                false);
-#endif
 #if !BUILDFLAG(IS_CHROMEOS)
   registry->RegisterDictionaryPref(prefs::kPreSmartRestartProfileCounts);
 #endif
@@ -1126,10 +1120,6 @@ void StartupBrowserCreator::RegisterLocalStatePrefs(
 
 // static
 void StartupBrowserCreator::RegisterProfilePrefs(PrefRegistrySimple* registry) {
-#if BUILDFLAG(IS_MAC)
-  registry->RegisterStringPref(profile_workspace_spike::kWorkspaceColorPref,
-                               "");
-#endif
 #if BUILDFLAG(IS_WIN) && BUILDFLAG(GOOGLE_CHROME_BRANDING)
   // This will be set for newly created profiles, and is used to indicate which
   // users went through onboarding with the current experiment group.
@@ -1185,18 +1175,6 @@ bool StartupBrowserCreator::ProcessCmdLineImpl(
   bool silent_launch = profile_setup.silent_launch;
   bool can_use_profile = profile_setup.can_use_profile;
   Profile* privacy_safe_profile = profile_setup.privacy_safe_profile;
-
-#if BUILDFLAG(IS_MAC)
-  // The workspace is the default UI; --disable-profile-workspace restores
-  // stock Chromium behaviour. Headless sessions never use it.
-  if (!command_line.HasSwitch("disable-profile-workspace") &&
-      !headless::IsHeadlessMode()) {
-    if (process_startup != chrome::startup::IsProcessStartup::kYes) {
-      return true;
-    }
-    return profile_workspace_spike::Start(privacy_safe_profile);
-  }
-#endif
 
 #if !BUILDFLAG(IS_ANDROID)
   // Try to focus an existing window/tab if --focus is present.
@@ -1850,43 +1828,6 @@ StartupProfilePathInfo GetStartupProfilePath(
   }
 
 #if BUILDFLAG(IS_MAC)
-  if (command_line.HasSwitch(profile_workspace_spike::kSwitch) &&
-      !command_line.GetSwitchValuePath(switches::kUserDataDir).empty()) {
-    // An old launcher pointing at a deleted profile must not recreate it or
-    // race Chromium's deferred disk cleanup. Early startup may have already
-    // copied --profile-directory into the last-used profile pref.
-    const bool initialized = g_browser_process->local_state()->GetBoolean(
-        profile_workspace_spike::kInitializedPref);
-    auto& storage = profile_manager->GetProfileAttributesStorage();
-    const auto is_saved = [](const ProfileAttributesEntry* entry) {
-      return entry && !entry->IsOmitted() && !entry->IsEphemeral();
-    };
-    if (!command_line_profile_directory.empty() &&
-        !command_line_profile_directory.IsAbsolute() &&
-        command_line_profile_directory ==
-            command_line_profile_directory.BaseName()) {
-      const auto requested =
-          user_data_dir.Append(command_line_profile_directory);
-      if (profile_manager->IsAllowedProfilePath(requested) &&
-          (!initialized ||
-           is_saved(storage.GetProfileAttributesWithPath(requested)))) {
-        return {.path = requested, .mode = StartupProfileMode::kBrowserWindow};
-      }
-    }
-    const auto last_used = profile_manager->GetLastUsedProfileDir();
-    if (!initialized ||
-        is_saved(storage.GetProfileAttributesWithPath(last_used))) {
-      return {.path = last_used, .mode = StartupProfileMode::kBrowserWindow};
-    }
-    for (const auto* entry : storage.GetAllProfilesAttributesSortedForDisplay()) {
-      if (is_saved(entry)) {
-        profiles::SetLastUsedProfile(entry->GetPath().BaseName());
-        return {.path = entry->GetPath(), .mode = StartupProfileMode::kBrowserWindow};
-      }
-    }
-    return {.path = last_used, .mode = StartupProfileMode::kBrowserWindow};
-  }
-
   // On Mac OS, when an app shim fails to dlopen chrome, the app shim falls back
   // to trying to launch chrome passing its app-id on the command line. In this
   // situation, the profile directory passed on the command line could be an

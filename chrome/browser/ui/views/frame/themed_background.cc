@@ -21,7 +21,7 @@ namespace {
 
 bool WillPaintCustomImage(const views::View* view, int id) {
   const ui::ThemeProvider* const theme_provider = view->GetThemeProvider();
-  return theme_provider && theme_provider->HasCustomImage(id);
+  return theme_provider->HasCustomImage(id);
 }
 
 bool IsFrameActive(const views::View* view) {

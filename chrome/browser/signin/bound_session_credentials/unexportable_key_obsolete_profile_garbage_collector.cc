@@ -22,7 +22,6 @@
 #include "base/functional/callback_helpers.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/types/expected_macros.h"
-#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
@@ -66,10 +65,6 @@ UnexportableKeyObsoleteProfileGarbageCollector::
 
 void UnexportableKeyObsoleteProfileGarbageCollector::
     OnProfileMarkedForPermanentDeletion(Profile* profile) {
-  if (GetProfileDeletionScope(profile->GetPath()) ==
-      ProfileDeletionScope::kDirectoryOnly) {
-    return;
-  }
   std::unique_ptr<UnexportableKeyService> profile_service =
       UnexportableKeyServiceFactory::CreateForGarbageCollection(
           GetConfigForProfilePath(profile->GetPath()));

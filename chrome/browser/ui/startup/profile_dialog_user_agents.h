@@ -8,10 +8,10 @@
 #include <array>
 #include <string>
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 
 std::array<std::string, 27> ProfileDialogUserAgents();
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog
 
 #endif  // CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_USER_AGENTS_H_

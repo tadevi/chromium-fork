@@ -7,7 +7,6 @@
 #include "base/scoped_observation.h"
 #include "base/types/pass_key.h"
 #include "chrome/browser/browser_process.h"
-#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/web_applications/os_integration/os_integration_manager.h"
@@ -60,11 +59,6 @@ void WebAppProfileDeletionManager::RemoveDataForProfileDeletion() {
   // First shut down the command system, aborting all running commands
   // synchronously.
   provider_->command_manager().Shutdown();
-
-  if (GetProfileDeletionScope(profile_->GetPath()) ==
-      ProfileDeletionScope::kDirectoryOnly) {
-    return;
-  }
 
   // Second, remove all OS integration for the profile.
   WebAppRegistrar& registrar = provider_->registrar_unsafe();

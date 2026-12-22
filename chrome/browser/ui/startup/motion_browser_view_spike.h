@@ -15,7 +15,6 @@ inline bool Enabled() {
   const auto* command_line = base::CommandLine::ForCurrentProcess();
   return command_line->HasSwitch("motion-browser-view") &&
          command_line->HasSwitch("no-startup-window") &&
-         command_line->HasSwitch("disable-profile-workspace") &&
          (command_line->HasSwitch("motionscript-ipc") ||
           command_line->HasSwitch("remote-debugging-pipe"));
 #else

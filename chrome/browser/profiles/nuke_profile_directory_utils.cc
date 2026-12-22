@@ -79,11 +79,7 @@ enum class ProfileDeletionStage {
   MARKED
 };
 
-struct ProfileDeletion {
-  ProfileDeletionStage stage;
-  ProfileDeletionScope scope;
-};
-using ProfileDeletionMap = std::map<base::FilePath, ProfileDeletion>;
+using ProfileDeletionMap = std::map<base::FilePath, ProfileDeletionStage>;
 ProfileDeletionMap& ProfilesToDelete() {
   static base::NoDestructor<ProfileDeletionMap> profiles_to_delete;
   return *profiles_to_delete;
@@ -104,7 +100,6 @@ NukeProfileResult GetNukeProfileResult(size_t retry_count, bool success) {
 // times on failure. |retry_count| (initially 0) keeps track of the
 // number of attempts so far.
 void NukeProfileFromDiskImpl(const base::FilePath& profile_path,
-                             ProfileDeletionScope scope,
                              size_t retry_count,
                              size_t max_retry_count,
                              base::OnceClosure done_callback) {
@@ -114,13 +109,12 @@ void NukeProfileFromDiskImpl(const base::FilePath& profile_path,
   // this retry logic.
   const base::TimeDelta kRetryDelay = base::Seconds(1);
 
+  // Delete both the profile directory and its corresponding cache.
   base::FilePath cache_path;
-  if (scope == ProfileDeletionScope::kFull) {
-    chrome::GetUserCacheDirectory(profile_path, &cache_path);
-  }
+  chrome::GetUserCacheDirectory(profile_path, &cache_path);
+
   bool success = base::DeletePathRecursively(profile_path);
-  if (scope == ProfileDeletionScope::kFull &&
-      ShouldDeleteCacheDirectory(cache_path)) {
+  if (ShouldDeleteCacheDirectory(cache_path)) {
     success = base::DeletePathRecursively(cache_path) && success;
   }
 
@@ -133,18 +127,15 @@ void NukeProfileFromDiskImpl(const base::FilePath& profile_path,
         FROM_HERE,
         {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
          base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
-        base::BindOnce(&NukeProfileFromDiskImpl, profile_path, scope,
-                       retry_count + 1, max_retry_count,
-                       std::move(done_callback)),
+        base::BindOnce(&NukeProfileFromDiskImpl, profile_path, retry_count + 1,
+                       max_retry_count, std::move(done_callback)),
         kRetryDelay);
     return;
   }
 
-  // Keep the directory-only journal entry if deletion failed, so it can be
-  // retried at the next startup without falling back to full cleanup.
-  if (done_callback && (success || scope == ProfileDeletionScope::kFull)) {
+  if (done_callback) {
     content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
-                                                std::move(done_callback));
+                                                 std::move(done_callback));
   }
 }
 
@@ -161,9 +152,9 @@ void FlushLocalStateIfNeeded(PrefService* local_state) {
 }
 
 void NukeDeletedProfilesFromDisk() {
-  for (const auto& [path, deletion] : ProfilesToDelete()) {
-    if (deletion.stage == ProfileDeletionStage::MARKED) {
-      NukeProfileFromDiskImpl(path, deletion.scope, /*retry_count=*/0,
+  for (const auto& item : ProfilesToDelete()) {
+    if (item.second == ProfileDeletionStage::MARKED) {
+      NukeProfileFromDiskImpl(item.first, /*retry_count=*/0,
                               /*max_retry_count=*/1, base::OnceClosure());
     }
   }
@@ -171,84 +162,46 @@ void NukeDeletedProfilesFromDisk() {
 }
 
 void NukeProfileFromDisk(const base::FilePath& profile_path,
-                         ProfileDeletionScope scope,
                          base::OnceClosure done_callback) {
-  NukeProfileFromDiskImpl(profile_path, scope, /*retry_count=*/0,
+  NukeProfileFromDiskImpl(profile_path, /*retry_count=*/0,
                           kNukeProfileMaxRetryCount, std::move(done_callback));
-}
-
-base::Value MakeProfileDeletionEntry(const base::FilePath& path,
-                                     ProfileDeletionScope scope) {
-  auto basename = base::FilePathToValue(path.BaseName());
-  if (scope == ProfileDeletionScope::kFull) {
-    return basename;
-  }
-  base::DictValue entry;
-  entry.Set(kDirectoryOnlyProfileDeletion, std::move(basename));
-  return base::Value(std::move(entry));
-}
-
-ProfileDeletionScope GetProfileDeletionScope(const base::FilePath& path) {
-  const auto it = ProfilesToDelete().find(path);
-  if (it != ProfilesToDelete().end()) {
-    return it->second.scope;
-  }
-  // Startup cleanup may run in a different process from the deletion request.
-  // The persisted scope must also govern observers of profile removal then.
-  if (auto* state =
-          g_browser_process ? g_browser_process->local_state() : nullptr;
-      state && state->FindPreference(prefs::kProfilesDeleted) &&
-      state->GetList(prefs::kProfilesDeleted)
-          .contains(MakeProfileDeletionEntry(
-                        path, ProfileDeletionScope::kDirectoryOnly)
-                        .GetDict())) {
-    return ProfileDeletionScope::kDirectoryOnly;
-  }
-  return ProfileDeletionScope::kFull;
-}
-
-bool IsProfileDirectoryPendingDeletion(const base::FilePath& path) {
-  return ProfilesToDelete().contains(path);
 }
 
 bool IsProfileDirectoryMarkedForDeletion(const base::FilePath& profile_path) {
   const auto it = ProfilesToDelete().find(profile_path);
   return it != ProfilesToDelete().end() &&
-         it->second.stage == ProfileDeletionStage::MARKED;
+         it->second == ProfileDeletionStage::MARKED;
 }
 
 void CancelProfileDeletion(const base::FilePath& path) {
-  CHECK(
-      !ProfilesToDelete().contains(path) ||
-          ProfilesToDelete().at(path).stage == ProfileDeletionStage::SCHEDULING,
-      base::NotFatalUntil::M162);
+  CHECK(!ProfilesToDelete().contains(path) ||
+            ProfilesToDelete()[path] == ProfileDeletionStage::SCHEDULING,
+        base::NotFatalUntil::M162);
   ProfilesToDelete().erase(path);
   ProfileMetrics::LogProfileDeleteUser(ProfileMetrics::DELETE_PROFILE_ABORTED);
 }
 
-bool ScheduleProfileDirectoryForDeletion(const base::FilePath& path,
-                                         ProfileDeletionScope scope) {
-  return ProfilesToDelete()
-      .try_emplace(path,
-                   ProfileDeletion{ProfileDeletionStage::SCHEDULING, scope})
-      .second;
+// Schedule a profile for deletion if it isn't already scheduled.
+// Returns whether the profile has been newly scheduled.
+bool ScheduleProfileDirectoryForDeletion(const base::FilePath& path) {
+  if (ProfilesToDelete().contains(path)) {
+    return false;
+  }
+  ProfilesToDelete()[path] = ProfileDeletionStage::SCHEDULING;
+  return true;
 }
 
 void MarkProfileDirectoryForDeletion(const base::FilePath& path) {
-  auto it =
-      ProfilesToDelete()
-          .try_emplace(path, ProfileDeletion{ProfileDeletionStage::SCHEDULING,
-                                             ProfileDeletionScope::kFull})
-          .first;
-  CHECK_EQ(it->second.stage, ProfileDeletionStage::SCHEDULING,
-           base::NotFatalUntil::M162);
-  it->second.stage = ProfileDeletionStage::MARKED;
+  CHECK(!ProfilesToDelete().contains(path) ||
+            ProfilesToDelete()[path] == ProfileDeletionStage::SCHEDULING,
+        base::NotFatalUntil::M162);
+  ProfilesToDelete()[path] = ProfileDeletionStage::MARKED;
   // Remember that this profile was deleted and files should have been deleted
   // on shutdown. In case of a crash remaining files are removed on next start.
   PrefService* local_state = g_browser_process->local_state();
   {
     ScopedListPrefUpdate deleted_profiles(local_state, prefs::kProfilesDeleted);
-    deleted_profiles->Append(MakeProfileDeletionEntry(path, it->second.scope));
+    deleted_profiles->Append(base::FilePathToValue(path.BaseName()));
   }
 
   // Set profile as ephemeral.

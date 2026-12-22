@@ -1105,7 +1105,6 @@ void ProfileManager::CreateMultiProfileAsync(
       {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
       base::BindOnce(&NukeProfileFromDisk, new_path,
-                     ProfileDeletionScope::kFull,
                      base::BindOnce(&ProfileManager::CreateProfileAsync,
                                     profile_manager->weak_factory_.GetWeakPtr(),
                                     new_path, std::move(initialized_callback),
@@ -1818,9 +1817,7 @@ void ProfileManager::UnloadProfile(const base::FilePath& profile_dir) {
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
        base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
-      base::BindOnce(&NukeProfileFromDisk, profile_dir,
-                     GetProfileDeletionScope(profile_dir),
-                     base::OnceClosure()));
+      base::BindOnce(&NukeProfileFromDisk, profile_dir, base::OnceClosure()));
 }
 #endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
 

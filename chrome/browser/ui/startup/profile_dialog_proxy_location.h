@@ -26,7 +26,7 @@ namespace network {
 class SimpleURLLoader;
 }
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 
 // Owned by the dialog; destruction cancels lookup/download. Uses the profile's
 // default StoragePartition, including its normal proxy authentication flow.
@@ -63,6 +63,6 @@ class ProxyLocationRequest : public network::mojom::ProxyLookupClient,
   base::WeakPtrFactory<ProxyLocationRequest> weak_factory_{this};
 };
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog
 
 #endif  // CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_PROXY_LOCATION_H_

@@ -301,7 +301,6 @@
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/common/content_features.h"
 #include "content/public/common/content_switches.h"
 #include "content/public/common/drop_data.h"
@@ -398,6 +397,7 @@
 #include "chrome/browser/ui/views/frame/immersive_mode_overlay_views_mac.h"
 #include "components/remote_cocoa/app_shim/application_bridge.h"
 #include "components/remote_cocoa/browser/application_host.h"
+#include "content/public/browser/web_contents_foreground_rendering.h"
 #endif
 
 #if defined(USE_AURA)
@@ -979,12 +979,8 @@ BrowserWindow* BrowserWindow::FindBrowserWindowWithWebContents(
   // level NativeView.
   if (const auto* widget = views::Widget::GetTopLevelWidgetForNativeView(
           web_contents->GetNativeView())) {
-    if (auto* browser_view = BrowserView::GetBrowserViewForNativeWindow(
-            widget->GetNativeWindow())) {
-      return browser_view;
-    }
-    // A workspace WebView can display a tab in a non-BrowserWidget. Its
-    // tab-strip owner remains the authoritative browser for commands.
+    return BrowserView::GetBrowserViewForNativeWindow(
+        widget->GetNativeWindow());
   }
   const auto* browser =
       GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(web_contents);
@@ -1384,9 +1380,6 @@ float BrowserView::GetTopControlsSlideBehaviorShownRatio() const {
 }
 
 views::Widget* BrowserView::GetWidgetForAnchoring() {
-  if (workspace_toolbar_host_) {
-    return workspace_toolbar_host_->GetWidget();
-  }
 #if BUILDFLAG(IS_MAC)
   if (WindowFeatureController::From(browser())->UsesImmersiveFullscreenMode()) {
     return IsFullscreen() ? overlay_widget_.get() : GetWidget();
@@ -1427,35 +1420,6 @@ void BrowserView::OnVerticalTabStripModeChanged(
   InvalidateLayout();
 }
 
-void BrowserView::SetWorkspaceActivationCallback(
-    base::RepeatingClosure callback) {
-  workspace_activation_callback_ = std::move(callback);
-}
-
-void BrowserView::SetWorkspaceToolbarHost(views::View* host) {
-  if (workspace_toolbar_host_ == host) {
-    return;
-  }
-  if (auto* app_menu = toolbar_button_provider()->GetAppMenuControl()) {
-    app_menu->CloseMenu();
-  }
-  if (workspace_toolbar_host_ && GetLocationBar()) {
-    GetLocationBar()->Revert();
-  }
-  if (auto* extensions = ExtensionsContainer::From(*browser_)) {
-    extensions->CloseExtensionsMenuIfOpen();
-    extensions->HideActivePopup();
-  }
-  auto toolbar = toolbar_->parent()->RemoveChildViewT(toolbar_);
-  workspace_toolbar_host_ = host;
-  if (host) {
-    host->AddChildView(std::move(toolbar));
-    BrowserActiveStateManager::From(browser())->DidBecomeActive();
-  } else {
-    top_container_->AddChildView(std::move(toolbar));
-  }
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 // BrowserView, BrowserWindow implementation:
 
@@ -1465,10 +1429,6 @@ void BrowserView::Show() {
   }
   // Attempts to show closed windows should no-op.
   if (browser_widget_->IsClosed()) {
-    return;
-  }
-  if (workspace_activation_callback_) {
-    workspace_activation_callback_.Run();
     return;
   }
 
@@ -1555,9 +1515,8 @@ void BrowserView::ShowInactive() {
   if (motion_browser_view_spike::Enabled()) {
     return;
   }
-  // A background request adds no native window for workspace owners.
-  if (workspace_activation_callback_ || browser_widget_->IsClosed() ||
-      browser_widget_->IsVisible()) {
+  // Attempts to show closed windows should no-op.
+  if (browser_widget_->IsClosed() || browser_widget_->IsVisible()) {
     return;
   }
 
@@ -1580,10 +1539,7 @@ void BrowserView::Hide() {
 }
 
 bool BrowserView::IsVisible() const {
-  const auto* widget = workspace_toolbar_host_
-                           ? workspace_toolbar_host_->GetWidget()
-                           : browser_widget_.get();
-  return widget && widget->IsVisible();
+  return browser_widget_->IsVisible();
 }
 
 void BrowserView::SetBounds(const gfx::Rect& bounds) {
@@ -1634,10 +1590,6 @@ void BrowserView::Activate() {
     // to continue.
     return;
   }
-  if (workspace_activation_callback_) {
-    workspace_activation_callback_.Run();
-    return;
-  }
 
   if (auto* manager = InitialWebUIManager::From(browser())) {
     if (manager->RequestDeferShow(base::BindOnce(
@@ -1670,10 +1622,7 @@ void BrowserView::Deactivate() {
 }
 
 bool BrowserView::IsActive() const {
-  const auto* widget = workspace_toolbar_host_
-                           ? workspace_toolbar_host_->GetWidget()
-                           : browser_widget_.get();
-  return widget && widget->IsActive();
+  return browser_widget_->IsActive();
 }
 
 void BrowserView::FlashFrame(bool flash) {
@@ -3613,19 +3562,22 @@ void BrowserView::OnTabStripModelChanged(
     }
   }
 
-  const bool foreground_rendering = motion_browser_view_spike::Enabled();
-  if (foreground_rendering && change.type() == TabStripModelChange::kReplaced) {
+#if BUILDFLAG(IS_MAC)
+  // Scripts and pages in background tabs and covered windows keep running and
+  // rendering.
+  if (change.type() == TabStripModelChange::kReplaced) {
     content::SetWebContentsForegroundRendering(
         *change.GetReplace()->new_contents, true);
   }
+#endif
   if (change.type() != TabStripModelChange::kInserted) {
     return;
   }
 
   for ([[maybe_unused]] const auto& contents : change.GetInsert()->contents) {
-    if (foreground_rendering) {
-      content::SetWebContentsForegroundRendering(*contents.contents, true);
-    }
+#if BUILDFLAG(IS_MAC)
+    content::SetWebContentsForegroundRendering(*contents.contents, true);
+#endif
 #if defined(USE_AURA)
     // WebContents inserted in tabs might not have been added to the root
     // window yet. Per http://crbug.com/41089037 add them now since drawing the
@@ -4238,8 +4190,6 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
   // Permanently suppress layout during teardown to avoid running layout on
   // destroying child views or widgets.
   suppress_layout_for_teardown_ = true;
-  workspace_activation_callback_.Reset();
-  SetWorkspaceToolbarHost(nullptr);
 
   // Destroy any remaining WebContents early on. Doing so may result in
   // calling back to one of the Views/LayoutManagers or supporting classes of
@@ -4727,12 +4677,6 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
 }
 
 int BrowserView::NonClientHitTest(const gfx::Point& point) {
-  if (workspace_toolbar_host_) {
-    // AppKit can hit-test the owner window while restoring it from the Dock.
-    // Its toolbar lives in the Workspace widget, not in this view hierarchy.
-    // The Workspace frame handles its own caption and toolbar hit-testing.
-    return views::ClientView::NonClientHitTest(point);
-  }
 #if BUILDFLAG(IS_MAC)
   // The top container while in immersive fullscreen on macOS lives in another
   // Widget (OverlayWidgetMac). This means that BrowserView does not need to

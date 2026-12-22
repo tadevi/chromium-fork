@@ -7,7 +7,7 @@
 #include "base/strings/stringprintf.h"
 #include "chrome/common/chrome_version.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 
 std::array<std::string, 27> ProfileDialogUserAgents() {
   // This dialog is macOS-only. Custom UA omits UA metadata/client hints (see
@@ -32,4 +32,4 @@ std::array<std::string, 27> ProfileDialogUserAgents() {
   return result;
 }
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog

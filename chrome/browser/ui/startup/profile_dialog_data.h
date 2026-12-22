@@ -12,7 +12,7 @@
 
 #include "base/containers/span.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 
 struct TimeZoneChoice {
   std::string id;
@@ -57,6 +57,6 @@ struct ProxyLocation {
 std::optional<ProxyLocation> ParseProxyLocation(std::string_view json);
 std::u16string DescribeProxyLocation(const ProxyLocation& location);
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog
 
 #endif  // CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_DATA_H_

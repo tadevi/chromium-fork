@@ -9,7 +9,6 @@
 
 #include "base/functional/callback_forward.h"
 #include "base/memory/raw_ref.h"
-#include "chrome/browser/profiles/nuke_profile_directory_utils.h"
 #include "chrome/browser/profiles/profile_metrics.h"
 
 namespace base {
@@ -95,8 +94,7 @@ class DeleteProfileHelper {
   void MaybeScheduleProfileForDeletion(
       const base::FilePath& profile_dir,
       ProfileLoadedCallback callback,
-      ProfileMetrics::ProfileDelete deletion_source,
-      ProfileDeletionScope scope = ProfileDeletionScope::kFull);
+      ProfileMetrics::ProfileDelete deletion_source);
 
   // Schedules an ephemeral profile at `profile_dir` for deletion. No new
   // profiles are created.

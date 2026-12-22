@@ -15,7 +15,7 @@
 #include "chrome/common/chrome_version.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 namespace {
 
 TEST(ProfileDialogTimeZones, CanonicalLocationLabelsAndOrder) {
@@ -163,4 +163,4 @@ TEST(ProfileDialogProxyParser, RejectsMissingMalformedAndOversizedReplies) {
 }
 
 }  // namespace
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog

@@ -290,12 +290,6 @@ class BrowserView : public BrowserWindow,
   const ToolbarView* toolbar() const { return toolbar_; }
   ToolbarView* toolbar() { return toolbar_; }
 
-  // The opt-in profile workspace hosts one owner's toolbar at a time. The
-  // owner's window remains hidden; its normal show requests select the owner
-  // in the workspace instead. A null toolbar host restores the stock parent.
-  void SetWorkspaceActivationCallback(base::RepeatingClosure callback);
-  void SetWorkspaceToolbarHost(views::View* host);
-
   // Bookmark bar may be null, for example for pop-ups.
   BookmarkBarView* bookmark_bar() { return bookmark_bar_view_; }
 
@@ -1190,8 +1184,6 @@ class BrowserView : public BrowserWindow,
   std::optional<size_t> horizontal_tab_strip_region_insertion_index_;
   // The Toolbar containing the navigation buttons, menus and the address bar.
   raw_ptr<ToolbarView> toolbar_ = nullptr;
-  raw_ptr<views::View> workspace_toolbar_host_ = nullptr;
-  base::RepeatingClosure workspace_activation_callback_;
 
   // The OverlayView for the widget, which is used to host `top_container_`
   // during immersive reveal.

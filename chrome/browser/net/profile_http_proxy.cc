@@ -34,8 +34,9 @@ namespace {
 // Chrome's proxy config parser ignores this key. Keeping the credentials in
 // the user proxy dictionary binds them to the endpoint and setting owner;
 // they are not part of the proxy rules sent to the network service.
-constexpr char kWorkspaceAuth[] = "workspace_auth";
-constexpr char kWorkspaceBypass[] = "<-loopback>";
+// Keep the stored key unchanged for saved proxy logins.
+constexpr char kProfileProxyAuth[] = "workspace_auth";
+constexpr char kProfileProxyBypass[] = "<-loopback>";
 constexpr char16_t kInvalidProxy[] =
     u"General tab: use host:port or host:port:username:password.";
 
@@ -50,13 +51,13 @@ size_t AuthSeparator(std::string_view auth) {
   return separator;
 }
 
-std::string WorkspaceEndpoint(const base::DictValue& config) {
+std::string ProfileProxyEndpoint(const base::DictValue& config) {
   const ProxyConfigDictionary proxy(config.Clone());
   ProxyPrefs::ProxyMode mode;
   std::string bypass;
   std::string endpoint;
   if (!proxy.GetMode(&mode) || mode != ProxyPrefs::MODE_FIXED_SERVERS ||
-      !proxy.GetBypassList(&bypass) || bypass != kWorkspaceBypass ||
+      !proxy.GetBypassList(&bypass) || bypass != kProfileProxyBypass ||
       !proxy.GetProxyServer(&endpoint)) {
     return {};
   }
@@ -65,7 +66,8 @@ std::string WorkspaceEndpoint(const base::DictValue& config) {
 
 const std::string* MatchingAuth(const Profile& profile,
                                 const net::AuthChallengeInfo& challenge) {
-  if (!challenge.is_proxy || challenge.challenger.scheme() != url::kHttpScheme) {
+  if (!challenge.is_proxy ||
+      challenge.challenger.scheme() != url::kHttpScheme) {
     return nullptr;
   }
   const PrefService& prefs = *profile.GetPrefs();
@@ -74,11 +76,11 @@ const std::string* MatchingAuth(const Profile& profile,
     return nullptr;
   }
   const auto& config = pref->GetValue()->GetDict();
-  if (WorkspaceEndpoint(config) !=
+  if (ProfileProxyEndpoint(config) !=
       net::HostPortPair::FromSchemeHostPort(challenge.challenger).ToString()) {
     return nullptr;
   }
-  return config.FindString(kWorkspaceAuth);
+  return config.FindString(kProfileProxyAuth);
 }
 
 }  // namespace
@@ -139,9 +141,9 @@ std::u16string Parse(std::u16string_view text, base::DictValue* config) {
   if (config) {
     // A single HTTP proxy, no DIRECT fallback and no implicit loopback bypass.
     *config = ProxyConfigDictionary::CreateFixedServers(
-        server.host_port_pair().ToString(), kWorkspaceBypass);
+        server.host_port_pair().ToString(), kProfileProxyBypass);
     if (!auth.empty()) {
-      config->Set(kWorkspaceAuth, auth);
+      config->Set(kProfileProxyAuth, auth);
     }
   }
   return {};
@@ -153,9 +155,9 @@ std::u16string Read(const PrefService& prefs) {
     return {};
   }
   const auto& config = user_value->GetDict();
-  const auto endpoint = WorkspaceEndpoint(config);
+  const auto endpoint = ProfileProxyEndpoint(config);
   auto text = base::UTF8ToUTF16(endpoint);
-  if (const auto* auth = config.FindString(kWorkspaceAuth);
+  if (const auto* auth = config.FindString(kProfileProxyAuth);
       !endpoint.empty() && auth) {
     text += u":" + base::UTF8ToUTF16(*auth);
   }
@@ -165,7 +167,7 @@ std::u16string Read(const PrefService& prefs) {
 bool IsActive(const PrefService& prefs) {
   const auto* pref = prefs.FindPreference(proxy_config::prefs::kProxy);
   return pref && pref->IsUserControlled() &&
-         !WorkspaceEndpoint(pref->GetValue()->GetDict()).empty();
+         !ProfileProxyEndpoint(pref->GetValue()->GetDict()).empty();
 }
 
 void Save(Profile& profile, base::DictValue config) {
@@ -173,8 +175,8 @@ void Save(Profile& profile, base::DictValue config) {
   const auto* previous = prefs.GetUserPrefValue(proxy_config::prefs::kProxy);
   if (previous && previous->is_dict() && previous->GetDict() != config) {
     const auto& previous_config = previous->GetDict();
-    const auto endpoint = WorkspaceEndpoint(previous_config);
-    if (!endpoint.empty() && previous_config.FindString(kWorkspaceAuth)) {
+    const auto endpoint = ProfileProxyEndpoint(previous_config);
+    if (!endpoint.empty() && previous_config.FindString(kProfileProxyAuth)) {
       const auto origin = url::Origin::Create(GURL("http://" + endpoint));
       profile.ForEachLoadedStoragePartition(
           [&](content::StoragePartition* partition) {

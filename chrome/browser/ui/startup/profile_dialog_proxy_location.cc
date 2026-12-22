@@ -26,7 +26,7 @@
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 
 ProxyLocationRequest::ProxyLocationRequest(Callback callback)
     : callback_(std::move(callback)) {}
@@ -154,4 +154,4 @@ void ProxyLocationRequest::Finish(std::optional<ProxyLocation> result,
   }
 }
 
-}  // namespace profile_workspace_spike
+}  // namespace profile_dialog

@@ -15,6 +15,7 @@
 
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/rand_util.h"
@@ -22,15 +23,27 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/values.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/net/profile_http_proxy.h"
 #include "chrome/browser/privacy/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_avatar_icon_util.h"
+#include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/profiles/profile_window.h"
 #include "chrome/browser/ui/startup/profile_dialog_data.h"
 #include "chrome/browser/ui/startup/profile_dialog_proxy_location.h"
 #include "chrome/browser/ui/startup/profile_dialog_user_agents.h"
-#include "chrome/browser/ui/startup/profile_workspace_colors.h"
 #include "chrome/common/pref_names.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_types.h"
+#include "components/content_settings/core/common/content_settings_utils.h"
 #include "components/prefs/pref_service.h"
+#include "components/proxy_config/proxy_config_pref_names.h"
 #include "ui/base/ime/text_input_type.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -58,8 +71,17 @@
 #include "ui/views/widget/widget.h"
 #include "ui/views/window/dialog_delegate.h"
 
-namespace profile_workspace_spike {
+namespace profile_dialog {
 namespace {
+
+struct ProfileDialogResult {
+  std::u16string name;
+  bool block_sensitive_permissions = false;
+  // Value for prefs::kFingerprintSettings.
+  base::DictValue fingerprint;
+  // Value for the per-profile proxy pref. May contain plaintext credentials.
+  std::optional<base::DictValue> proxy;
+};
 
 struct NoiseRow {
   const char16_t* label;
@@ -292,17 +314,6 @@ class ProfileDialogContents : public views::View,
 
     auto general = Column();
     name_ = AddText(general.get(), u"Name", name);
-    const std::string color =
-        prefs ? prefs->GetString(kWorkspaceColorPref) : std::string();
-    std::vector<std::u16string> colors{u"Automatic"};
-    size_t selected_color = 0;
-    for (const auto& entry : kWorkspaceColors) {
-      if (entry.key == color) {
-        selected_color = colors.size();
-      }
-      colors.emplace_back(entry.label);
-    }
-    color_ = AddChoice(general.get(), u"Color", colors, selected_color);
     proxy_ = AddText(general.get(), u"Proxy", u"");
     proxy_->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
     if (prefs) {
@@ -547,9 +558,6 @@ class ProfileDialogContents : public views::View,
     result.proxy = std::move(proxy_config_);
     result.name = std::u16string(base::TrimWhitespace(
         std::u16string_view(name_->GetText()), base::TRIM_ALL));
-    if (const size_t selected = color_->GetSelectedIndex().value_or(0)) {
-      result.workspace_color = kWorkspaceColors[selected - 1].key;
-    }
     result.block_sensitive_permissions =
         block_permissions_ && block_permissions_->GetChecked();
 
@@ -868,7 +876,6 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Label> error_ = nullptr;
   const std::vector<std::string> languages_ = Languages();
   raw_ptr<views::Textfield> name_ = nullptr;
-  raw_ptr<views::Combobox> color_ = nullptr;
   raw_ptr<views::Checkbox> block_permissions_ = nullptr;
   raw_ptr<views::Checkbox> enabled_ = nullptr;
   raw_ptr<views::View> rows_ = nullptr;
@@ -901,7 +908,70 @@ class ProfileDialogContents : public views::View,
   base::WeakPtrFactory<ProfileDialogContents> weak_factory_{this};
 };
 
-}  // namespace
+void SaveProfile(base::WeakPtr<Profile> profile, ProfileDialogResult result) {
+  if (!profile) {
+    return;
+  }
+  if (result.proxy) {
+    profile_http_proxy::Save(*profile, std::move(*result.proxy));
+  }
+  profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
+                               std::move(result.fingerprint));
+  auto* entry = g_browser_process->profile_manager()
+                    ->GetProfileAttributesStorage()
+                    .GetProfileAttributesWithPath(profile->GetPath());
+  if (entry && !result.name.empty()) {
+    entry->SetLocalProfileName(result.name, /*is_default_name=*/false);
+  }
+}
+
+void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {
+  if (!profile) {
+    return;
+  }
+  if (block_sensitive_permissions) {
+    auto* settings = HostContentSettingsMapFactory::GetForProfile(profile);
+    for (const auto type : {ContentSettingsType::MEDIASTREAM_CAMERA,
+                            ContentSettingsType::MEDIASTREAM_MIC}) {
+      settings->SetDefaultContentSetting(type, CONTENT_SETTING_BLOCK);
+    }
+    const auto geolocation_type =
+        content_settings::GeolocationContentSettingsType();
+    if (geolocation_type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS) {
+      settings->SetDefaultPermissionSetting(
+          geolocation_type, GeolocationSetting{PermissionOption::kDenied,
+                                               PermissionOption::kDenied});
+    } else {
+      settings->SetDefaultContentSetting(geolocation_type,
+                                         CONTENT_SETTING_BLOCK);
+    }
+  }
+  profiles::OpenBrowserWindowForProfile(
+      /*callback=*/{}, /*always_create=*/false, /*is_new_profile=*/true,
+      /*open_command_line_urls=*/false, profile);
+}
+
+void CreateProfile(ProfileDialogResult result) {
+  auto& storage =
+      g_browser_process->profile_manager()->GetProfileAttributesStorage();
+  const std::u16string name =
+      result.name.empty() ? storage.ChooseNameForNewProfile() : result.name;
+  if (result.block_sensitive_permissions) {
+    // Don't let the fingerprint location default mask this creation preset.
+    result.fingerprint.Set("location", "block");
+  }
+  ProfileManager::CreateMultiProfileAsync(
+      name, profiles::GetPlaceholderAvatarIndex(), /*is_hidden=*/false,
+      base::BindOnce(&OnProfileCreated, result.block_sensitive_permissions),
+      /*created_callback=*/{},
+      base::BindOnce(
+          [](base::DictValue fingerprint, base::DictValue proxy,
+             PrefService* prefs) {
+            prefs->SetDict(proxy_config::prefs::kProxy, std::move(proxy));
+            prefs->SetDict(prefs::kFingerprintSettings, std::move(fingerprint));
+          },
+          std::move(result.fingerprint), std::move(result.proxy).value()));
+}
 
 void ShowProfileDialog(gfx::NativeWindow parent,
                        Profile* profile,
@@ -943,4 +1013,24 @@ void ShowProfileDialog(gfx::NativeWindow parent,
           base::Unretained(contents), std::move(accept)));
 }
 
-}  // namespace profile_workspace_spike
+}  // namespace
+
+void ShowEditFingerprintProfileDialog(gfx::NativeWindow parent,
+                                      Profile& profile) {
+  auto* entry = g_browser_process->profile_manager()
+                    ->GetProfileAttributesStorage()
+                    .GetProfileAttributesWithPath(profile.GetPath());
+  ShowProfileDialog(parent, &profile,
+                    entry ? entry->GetLocalProfileName() : std::u16string(),
+                    base::BindOnce(&SaveProfile, profile.GetWeakPtr()));
+}
+
+void ShowNewFingerprintProfileDialog(gfx::NativeWindow parent) {
+  auto& storage =
+      g_browser_process->profile_manager()->GetProfileAttributesStorage();
+  ShowProfileDialog(parent, /*profile=*/nullptr,
+                    storage.ChooseNameForNewProfile(),
+                    base::BindOnce(&CreateProfile));
+}
+
+}  // namespace profile_dialog

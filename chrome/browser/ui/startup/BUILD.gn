@@ -302,51 +302,9 @@ source_set("impl") {
     }
 
     if (is_mac) {
-      sources += [
-        "fingerprint_profile_dialog.cc",
-        "fingerprint_profile_dialog.h",
-        "profile_dialog_proxy_location.cc",
-        "profile_dialog_proxy_location.h",
-        "profile_workspace_colors.h",
-        "profile_workspace_spike.cc",
-        "profile_workspace_spike.h",
-      ]
       deps += [
-        ":profile_dialog_data",
-        "//cc/paint",
-        "//chrome/app/vector_icons",
         "//chrome/browser:app_controller_mac",
-        "//chrome/browser/content_settings:content_settings_factory",
         "//chrome/browser/mac",
-        "//chrome/browser/net",
-        "//chrome/browser/privacy:fingerprint_settings",
-        "//chrome/browser/ui:layout_constants",
-        "//chrome/browser/ui/color:color_headers",
-        "//chrome/browser/ui/views/frame:browser_view_header",
-        "//chrome/browser/ui/views/tabs:tab",
-        "//chrome/browser/ui/views/tabs:tab_strip",
-        "//chrome/browser/ui/views/tabs:tab_style_views",
-        "//chrome/browser/ui/views/tabs/hovercard",
-        "//components/content_settings/core/browser",
-        "//components/content_settings/core/common",
-        "//components/os_crypt/async/browser",
-        "//components/os_crypt/async/common",
-        "//components/proxy_config",
-        "//mojo/public/cpp/bindings",
-        "//services/network/public/cpp",
-        "//services/network/public/mojom",
-        "//third_party/icu",
-        "//ui/base",
-        "//ui/base/ime",
-        "//ui/color",
-        "//ui/compositor",
-        "//ui/events",
-        "//ui/gfx",
-        "//ui/gfx/geometry",
-        "//ui/menus",
-        "//ui/views",
-        "//ui/views/controls/webview",
-        "//url",
       ]
     }
 
@@ -426,6 +384,45 @@ source_set("impl") {
 }
 
 if (is_mac) {
+  source_set("fingerprint_profile_dialog") {
+    sources = [
+      "fingerprint_profile_dialog.cc",
+      "fingerprint_profile_dialog.h",
+      "profile_dialog_proxy_location.cc",
+      "profile_dialog_proxy_location.h",
+    ]
+    deps = [
+      ":profile_dialog_data",
+      "//base",
+      "//chrome/browser:browser_process",
+      "//chrome/browser/content_settings:content_settings_factory",
+      "//chrome/browser/net",
+      "//chrome/browser/privacy:fingerprint_settings",
+      "//chrome/browser/profiles:profile",
+      "//chrome/browser/profiles:profile_manager",
+      "//chrome/browser/profiles:profile_util",
+      "//chrome/common:constants",
+      "//components/content_settings/core/browser",
+      "//components/content_settings/core/common",
+      "//components/prefs",
+      "//components/proxy_config",
+      "//content/public/browser",
+      "//mojo/public/cpp/bindings",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//ui/base",
+      "//ui/base/ime",
+      "//ui/base/metadata",
+      "//ui/base/mojom:ui_base_types",
+      "//ui/color:color_headers",
+      "//ui/gfx:native_ui_types",
+      "//ui/gfx/geometry",
+      "//ui/views",
+      "//url",
+    ]
+  }
+
   source_set("profile_dialog_data") {
     sources = [
       "profile_dialog_data.cc",

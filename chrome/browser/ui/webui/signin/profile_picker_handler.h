@@ -15,6 +15,7 @@
 #include "base/scoped_observation.h"
 #include "base/time/time.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "build/buildflag.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
@@ -125,6 +126,9 @@ class ProfilePickerHandler : public content::WebUIMessageHandler,
       CreateSignedInProfileSigninAlreadyExists_CancelSwitch);
 
   void HandleMainViewInitialize(const base::ListValue& args);
+#if BUILDFLAG(IS_MAC)
+  void HandleAddProfile(const base::ListValue& args);
+#endif
   void HandleLaunchSelectedProfile(bool open_edit_profile,
                                    const base::ListValue& args);
   void HandleLaunchGuestProfile(const base::ListValue& args);

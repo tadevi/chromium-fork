@@ -471,6 +471,7 @@ if (is_win || is_mac || is_linux) {
     if (is_mac) {
       deps += [
         "//chrome/browser/apps/app_shim",
+        "//chrome/browser/ui/startup:fingerprint_profile_dialog",
         "//chrome/browser/web_applications",
       ]
     }
@@ -583,6 +584,8 @@ if (is_win || is_mac || is_linux) {
       deps += [
         "//chrome/browser:global_keyboard_shortcuts_mac",
         "//chrome/browser/renderer_host:history_swiping_control",
+        "//chrome/browser/ui/browser_window",
+        "//chrome/browser/ui/startup:fingerprint_profile_dialog",
       ]
     }
 

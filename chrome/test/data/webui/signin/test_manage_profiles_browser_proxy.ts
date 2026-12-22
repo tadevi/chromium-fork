@@ -14,6 +14,7 @@ export class TestManageProfilesBrowserProxy extends TestBrowserProxy implements
   constructor() {
     super([
       'initializeMainView',
+      'addProfile',
       'launchGuestProfile',
       'openEditProfile',
       'launchSelectedProfile',
@@ -74,6 +75,10 @@ export class TestManageProfilesBrowserProxy extends TestBrowserProxy implements
 
   initializeMainView() {
     this.methodCalled('initializeMainView');
+  }
+
+  addProfile() {
+    this.methodCalled('addProfile');
   }
 
   launchGuestProfile() {

@@ -34,6 +34,7 @@
 #include "chrome/browser/profiles/profile_avatar_icon_util.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_window.h"
+#include "chrome/browser/ui/profiles/profile_picker.h"
 #include "chrome/browser/ui/startup/profile_dialog_data.h"
 #include "chrome/browser/ui/startup/profile_dialog_proxy_location.h"
 #include "chrome/browser/ui/startup/profile_dialog_user_agents.h"
@@ -44,19 +45,27 @@
 #include "components/content_settings/core/common/content_settings_utils.h"
 #include "components/prefs/pref_service.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
+#include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/ime/text_input_type.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/models/image_model.h"
 #include "ui/base/models/simple_combobox_model.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/base/mojom/ui_base_types.mojom-shared.h"
+#include "ui/base/resource/resource_bundle.h"
 #include "ui/color/color_id.h"
+#include "ui/display/display.h"
+#include "ui/display/screen.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
+#include "ui/gfx/image/image.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/checkbox.h"
+#include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/combobox/combobox.h"
 #include "ui/views/controls/editable_combobox/editable_combobox.h"
@@ -76,6 +85,7 @@ namespace {
 
 struct ProfileDialogResult {
   std::u16string name;
+  std::optional<size_t> avatar_index;
   bool block_sensitive_permissions = false;
   // Value for prefs::kFingerprintSettings.
   base::DictValue fingerprint;
@@ -294,6 +304,73 @@ views::Combobox* AddNumberChoice(views::View* parent,
   return AddChoice(parent, title, choices, selected);
 }
 
+class ProfileIconPicker : public views::View {
+  METADATA_HEADER(ProfileIconPicker, views::View)
+
+ public:
+  explicit ProfileIconPicker(std::optional<size_t> selected_index)
+      : selected_index_(selected_index) {
+    SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 4));
+    GetViewAccessibility().SetRole(ax::mojom::Role::kListBox);
+    std::vector<size_t> indices{profiles::GetPlaceholderAvatarIndex()};
+    for (size_t index = profiles::GetModernAvatarIconStartIndex();
+         index < profiles::GetDefaultAvatarIconCount(); ++index) {
+      indices.push_back(index);
+    }
+    views::View* row = nullptr;
+    for (size_t i = 0; i < indices.size(); ++i) {
+      if (i % 8 == 0) {
+        row = AddChildView(std::make_unique<views::View>());
+        row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+      }
+      const size_t index = indices[i];
+      auto* button = row->AddChildView(
+          std::make_unique<views::ImageButton>(base::BindRepeating(
+              &ProfileIconPicker::Select, base::Unretained(this), index)));
+      button->SetImageModel(
+          views::Button::STATE_NORMAL,
+          ui::ImageModel::FromImage(profiles::GetSizedAvatarIcon(
+              ui::ResourceBundle::GetSharedInstance().GetImageNamed(
+                  profiles::GetDefaultAvatarIconResourceIDAtIndex(index)),
+              36, 36, profiles::SHAPE_CIRCLE)));
+      button->SetTooltipText(l10n_util::GetStringUTF16(
+          profiles::GetDefaultAvatarLabelResourceIDAtIndex(index)));
+      button->GetViewAccessibility().SetRole(ax::mojom::Role::kListBoxOption);
+      buttons_.emplace_back(index, button);
+    }
+    UpdateSelection();
+  }
+
+  std::optional<size_t> selected_index() const { return selected_index_; }
+  bool changed() const { return changed_; }
+
+ private:
+  void Select(size_t index) {
+    selected_index_ = index;
+    changed_ = true;
+    UpdateSelection();
+  }
+
+  void UpdateSelection() {
+    for (const auto& [index, button] : buttons_) {
+      const bool selected = selected_index_ == index;
+      button->SetBorder(
+          selected ? views::CreateRoundedRectBorder(2, 8, ui::kColorSysPrimary)
+                   : views::CreateEmptyBorder(2));
+      button->GetViewAccessibility().SetIsSelected(selected);
+    }
+  }
+
+  std::optional<size_t> selected_index_;
+  bool changed_ = false;
+  std::vector<std::pair<size_t, raw_ptr<views::ImageButton>>> buttons_;
+};
+
+BEGIN_METADATA(ProfileIconPicker)
+END_METADATA
+
 class ProfileDialogContents : public views::View,
                               public views::TextfieldController {
  public:
@@ -301,9 +378,9 @@ class ProfileDialogContents : public views::View,
                         const std::u16string& name,
                         int max_page_height)
       : profile_(profile ? profile->GetWeakPtr() : nullptr),
+        is_new_profile_(!profile),
         proxy_changed_(!profile) {
     const PrefService* prefs = profile ? profile->GetPrefs() : nullptr;
-    const bool is_new_profile = !prefs;
     const base::DictValue empty_settings;
     const auto& settings =
         prefs ? prefs->GetDict(prefs::kFingerprintSettings) : empty_settings;
@@ -314,6 +391,20 @@ class ProfileDialogContents : public views::View,
 
     auto general = Column();
     name_ = AddText(general.get(), u"Name", name);
+    auto& storage =
+        g_browser_process->profile_manager()->GetProfileAttributesStorage();
+    std::optional<size_t> avatar_index;
+    if (profile) {
+      if (auto* entry =
+              storage.GetProfileAttributesWithPath(profile->GetPath());
+          entry && !entry->IsUsingGAIAPicture()) {
+        avatar_index = entry->GetAvatarIconIndex();
+      }
+    } else {
+      avatar_index = storage.ChooseAvatarIconIndexForNewProfile();
+    }
+    icon_picker_ = AddRow(general.get(), u"Icon",
+                          std::make_unique<ProfileIconPicker>(avatar_index));
     proxy_ = AddText(general.get(), u"Proxy", u"");
     proxy_->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
     if (prefs) {
@@ -354,7 +445,7 @@ class ProfileDialogContents : public views::View,
                                 base::Unretained(this)),
             u"Cancel detection"));
     detection_panel_->SetVisible(false);
-    if (is_new_profile) {
+    if (is_new_profile_) {
       block_permissions_ =
           general->AddChildView(std::make_unique<views::Checkbox>(
               u"Block location, camera and microphone"));
@@ -376,7 +467,8 @@ class ProfileDialogContents : public views::View,
     auto page = Column();
     enabled_ = page->AddChildView(
         std::make_unique<views::Checkbox>(u"Enable fingerprint protection"));
-    enabled_->SetChecked(settings.FindBool("enabled").value_or(is_new_profile));
+    enabled_->SetChecked(
+        settings.FindBool("enabled").value_or(is_new_profile_));
     auto* restart = page->AddChildView(std::make_unique<views::Label>(
         u"Restart Chromium after saving to apply all changes."));
     restart->SetHorizontalAlignment(gfx::ALIGN_LEFT);
@@ -555,6 +647,9 @@ class ProfileDialogContents : public views::View,
 
   ProfileDialogResult GetResult() {
     ProfileDialogResult result;
+    if (is_new_profile_ || icon_picker_->changed()) {
+      result.avatar_index = icon_picker_->selected_index();
+    }
     result.proxy = std::move(proxy_config_);
     result.name = std::u16string(base::TrimWhitespace(
         std::u16string_view(name_->GetText()), base::TRIM_ALL));
@@ -860,6 +955,7 @@ class ProfileDialogContents : public views::View,
   }
 
   base::WeakPtr<Profile> profile_;
+  const bool is_new_profile_;
   bool proxy_changed_;
   bool detection_consent_ = false;
   std::unique_ptr<ProxyLocationRequest> detection_request_;
@@ -876,6 +972,7 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Label> error_ = nullptr;
   const std::vector<std::string> languages_ = Languages();
   raw_ptr<views::Textfield> name_ = nullptr;
+  raw_ptr<ProfileIconPicker> icon_picker_ = nullptr;
   raw_ptr<views::Checkbox> block_permissions_ = nullptr;
   raw_ptr<views::Checkbox> enabled_ = nullptr;
   raw_ptr<views::View> rows_ = nullptr;
@@ -915,6 +1012,9 @@ void SaveProfile(base::WeakPtr<Profile> profile, ProfileDialogResult result) {
   if (result.proxy) {
     profile_http_proxy::Save(*profile, std::move(*result.proxy));
   }
+  if (result.avatar_index) {
+    profiles::SetDefaultProfileAvatarIndex(profile.get(), *result.avatar_index);
+  }
   profile->GetPrefs()->SetDict(prefs::kFingerprintSettings,
                                std::move(result.fingerprint));
   auto* entry = g_browser_process->profile_manager()
@@ -925,10 +1025,13 @@ void SaveProfile(base::WeakPtr<Profile> profile, ProfileDialogResult result) {
   }
 }
 
-void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {
+void OnProfileCreated(bool block_sensitive_permissions,
+                      size_t avatar_index,
+                      Profile* profile) {
   if (!profile) {
     return;
   }
+  profiles::SetDefaultProfileAvatarIndex(profile, avatar_index);
   if (block_sensitive_permissions) {
     auto* settings = HostContentSettingsMapFactory::GetForProfile(profile);
     for (const auto type : {ContentSettingsType::MEDIASTREAM_CAMERA,
@@ -949,6 +1052,7 @@ void OnProfileCreated(bool block_sensitive_permissions, Profile* profile) {
   profiles::OpenBrowserWindowForProfile(
       /*callback=*/{}, /*always_create=*/false, /*is_new_profile=*/true,
       /*open_command_line_urls=*/false, profile);
+  ProfilePicker::Hide();
 }
 
 void CreateProfile(ProfileDialogResult result) {
@@ -961,8 +1065,9 @@ void CreateProfile(ProfileDialogResult result) {
     result.fingerprint.Set("location", "block");
   }
   ProfileManager::CreateMultiProfileAsync(
-      name, profiles::GetPlaceholderAvatarIndex(), /*is_hidden=*/false,
-      base::BindOnce(&OnProfileCreated, result.block_sensitive_permissions),
+      name, result.avatar_index.value(), /*is_hidden=*/false,
+      base::BindOnce(&OnProfileCreated, result.block_sensitive_permissions,
+                     result.avatar_index.value()),
       /*created_callback=*/{},
       base::BindOnce(
           [](base::DictValue fingerprint, base::DictValue proxy,
@@ -977,19 +1082,23 @@ void ShowProfileDialog(gfx::NativeWindow parent,
                        Profile* profile,
                        const std::u16string& name,
                        base::OnceCallback<void(ProfileDialogResult)> accept) {
-  auto* parent_widget = views::Widget::GetWidgetForNativeWindow(parent);
-  if (!parent_widget) {
+  auto* parent_widget =
+      parent ? views::Widget::GetWidgetForNativeWindow(parent) : nullptr;
+  if (parent && !parent_widget) {
     return;
   }
   const bool is_new_profile = !profile;
   auto delegate = std::make_unique<views::DialogDelegate>();
   delegate->SetTitle(is_new_profile ? u"New profile" : u"Edit profile");
-  delegate->SetModalType(ui::mojom::ModalType::kWindow);
+  delegate->SetModalType(parent_widget ? ui::mojom::ModalType::kWindow
+                                       : ui::mojom::ModalType::kNone);
   delegate->SetButtonLabel(ui::mojom::DialogButton::kOk,
                            is_new_profile ? u"Create" : u"Save");
   // Leave room for native window chrome, tabs, and the dialog button row.
-  const int max_page_height = std::clamp(
-      parent_widget->GetWorkAreaBoundsInScreen().height() - 160, 100, 480);
+  const gfx::Rect work_area =
+      parent_widget ? parent_widget->GetWorkAreaBoundsInScreen()
+                    : display::Screen::Get()->GetPrimaryDisplay().work_area();
+  const int max_page_height = std::clamp(work_area.height() - 160, 100, 480);
   auto* contents = delegate->SetContentsView(
       std::make_unique<ProfileDialogContents>(profile, name, max_page_height));
   delegate->SetAcceptCallbackWithClose(base::BindRepeating(
@@ -997,7 +1106,8 @@ void ShowProfileDialog(gfx::NativeWindow parent,
   delegate->SetButtonEnabled(ui::mojom::DialogButton::kOk,
                              contents->can_accept());
   auto params = views::DialogDelegate::GetDialogWidgetInitParams(
-      delegate.get(), gfx::NativeWindow(), parent_widget->GetNativeView(),
+      delegate.get(), gfx::NativeWindow(),
+      parent_widget ? parent_widget->GetNativeView() : gfx::NativeView(),
       gfx::Rect());
   params.delegate = nullptr;  // ScopedWidget attaches and owns the delegate.
   views::ScopedWidget::ShowSelfOwned(

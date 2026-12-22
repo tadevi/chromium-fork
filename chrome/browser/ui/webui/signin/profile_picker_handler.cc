@@ -287,6 +287,11 @@ void ProfilePickerHandler::RegisterMessages() {
       "mainViewInitialize",
       base::BindRepeating(&ProfilePickerHandler::HandleMainViewInitialize,
                           base::Unretained(this)));
+#if BUILDFLAG(IS_MAC)
+  web_ui()->RegisterMessageCallback(
+      "addProfile", base::BindRepeating(&ProfilePickerHandler::HandleAddProfile,
+                                        base::Unretained(this)));
+#endif
   web_ui()->RegisterMessageCallback(
       "launchSelectedProfile",
       base::BindRepeating(&ProfilePickerHandler::HandleLaunchSelectedProfile,
@@ -398,6 +403,13 @@ void ProfilePickerHandler::HandleMainViewInitialize(
     LaunchLockedProfileByPath(profile_path);
   }
 }
+
+#if BUILDFLAG(IS_MAC)
+void ProfilePickerHandler::HandleAddProfile(const base::ListValue& args) {
+  ProfilePicker::Show(ProfilePicker::Params::FromEntryPoint(
+      ProfilePicker::EntryPoint::kProfileMenuAddNewProfile));
+}
+#endif
 
 void ProfilePickerHandler::HandleLaunchSelectedProfile(
     bool open_edit_profile,

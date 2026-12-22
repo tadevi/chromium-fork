@@ -96,6 +96,10 @@
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/global_keyboard_shortcuts_mac.h"
 #include "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiping_control.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/startup/fingerprint_profile_dialog.h"
+#include "ui/base/base_window.h"
 #endif
 
 #if BUILDFLAG(IS_LINUX)
@@ -183,6 +187,22 @@ void DetachModalDialogDelegateIfHostedBy(content::WebContents* web_contents,
 
 // static
 void ProfilePicker::Show(Params&& params) {
+  // The fork's own dialog replaces Chrome's profile creation flow.
+#if BUILDFLAG(IS_MAC)
+  if (params.entry_point() == EntryPoint::kProfileMenuAddNewProfile ||
+      params.entry_point() == EntryPoint::kAppMenuProfileSubMenuAddNewProfile) {
+    gfx::NativeWindow parent;
+    if (g_profile_picker_view && g_profile_picker_view->GetWidget()) {
+      parent = g_profile_picker_view->GetWidget()->GetNativeWindow();
+    } else if (auto* browser =
+                   GetLastActiveBrowserWindowInterfaceWithAnyProfile()) {
+      browser->GetWindow()->Activate();
+      parent = browser->GetWindow()->GetNativeWindow();
+    }
+    profile_dialog::ShowNewFingerprintProfileDialog(parent);
+    return;
+  }
+#endif
   // Re-open with new params if necessary.
   if (g_profile_picker_view && g_profile_picker_view->MaybeReopen(params)) {
     return;

@@ -15,7 +15,8 @@ namespace profile_dialog {
 void ShowEditFingerprintProfileDialog(gfx::NativeWindow parent,
                                       Profile& profile);
 // Creates a profile whose proxy and fingerprint settings apply from its first
-// network request, then opens a window for it.
+// network request, then opens a window for it. A null `parent` opens a
+// centered, non-modal dialog.
 void ShowNewFingerprintProfileDialog(gfx::NativeWindow parent);
 
 }  // namespace profile_dialog

@@ -1,9 +1,18 @@
 # Profile dialog pickers and proxy location
 
-The macOS workspace keeps its normal profile ownership and fingerprint hooks.
-These controls only edit the existing `privacy.fingerprint` and profile proxy
-preferences. Restart Chromium after saving to apply all fingerprint changes to
-existing renderers. Proxy detection uses only the already-saved proxy.
+On macOS, each profile has its own ordinary Chrome window. Any **Add profile**
+entry opens the creation dialog, including the profile picker's Add card and the
+macOS menu bar. Choose **Customize profile** in the toolbar profile menu to edit
+the current profile. With no window open, creation uses a centered, non-modal
+dialog. Chrome's own theme-color page remains available through the app menu's
+profile entry or Settings.
+
+The General tab edits the name, built-in avatar icon and profile proxy. The icon
+grid supports mouse and keyboard selection; saving without picking an icon keeps
+the current avatar, including a Google account photo. Fingerprint controls edit
+the existing `privacy.fingerprint` preferences. Restart Chromium after saving to
+apply all fingerprint changes to existing renderers. Proxy detection uses only
+the already-saved proxy.
 
 ## Timezone and Custom location
 
@@ -87,7 +96,8 @@ Check at least 80 GB free on `/System/Volumes/Data` before cloning/building.
 cp -cRp out/Prototype out/ProfileDialog  # Only if ProfileDialog does not exist.
 autoninja -C out/ProfileDialog chrome/browser/ui/startup:profile_dialog_unittests
 out/ProfileDialog/profile_dialog_unittests
-autoninja -C out/ProfileDialog chrome/browser/ui/startup:impl chrome
+autoninja -C out/ProfileDialog \
+  chrome/browser/ui/startup:fingerprint_profile_dialog chrome
 node chrome/browser/ui/startup/profile_dialog_smoke.mjs
 ```
 

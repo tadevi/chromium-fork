@@ -9,6 +9,7 @@ import {loadTimeData, ManageProfilesBrowserProxyImpl, navigateTo, NavigationMixi
 import type {CrCheckboxElement} from 'chrome://resources/cr_elements/cr_checkbox/cr_checkbox.js';
 import type {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import {webUIListenerCallback} from 'chrome://resources/js/cr.js';
+import {isMac} from 'chrome://resources/js/platform.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import {assertDeepEquals, assertEquals, assertFalse, assertGE, assertTrue} from 'chrome://webui-test/chai_assert.js';
@@ -334,9 +335,16 @@ suite('ProfilePickerMainViewTest', function() {
             'profile-card');
     assertPickerButtonsDisabled(profileCards, false);
 
-    // Clicking on the add profile button should disable all buttons.
     addProfileButton.click();
     await microtasksFinished();
+    if (isMac) {
+      await browserProxy.whenCalled('addProfile');
+      assertFalse(navigationElement.changeCalled);
+      assertPickerButtonsDisabled(profileCards, false);
+      return;
+    }
+
+    // Other platforms navigate to profile creation and disable all buttons.
     assertTrue(navigationElement.changeCalled);
     assertEquals(navigationElement.route, Routes.NEW_PROFILE);
     assertPickerButtonsDisabled(profileCards, true);

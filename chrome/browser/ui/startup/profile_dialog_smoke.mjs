@@ -94,7 +94,7 @@ proxy.on('connect', (request, client, head) => {
 await listen(proxy);
 await mkdir(join(data, 'Default'));
 await writeFile(join(data, 'Local State'), JSON.stringify({
-  profile: { last_used: 'Default', workspace_initialized: true,
+  profile: { last_used: 'Default',
     info_cache: { Default: { name: 'Dialog fixture', is_using_default_name: false } } },
 }));
 await writeFile(join(data, 'Default/Preferences'), JSON.stringify({
@@ -104,7 +104,7 @@ await writeFile(join(data, 'Default/Preferences'), JSON.stringify({
 }));
 const log = createWriteStream(join(data, 'chromium.log'), { flags: 'wx' });
 const browser = spawn(executable, [
-  `--user-data-dir=${data}`, '--profile-directory=Default', '--profile-workspace-spike',
+  `--user-data-dir=${data}`, '--profile-directory=Default',
   '--no-first-run', '--no-default-browser-check', '--disable-features=Webium',
   '--disable-background-networking', '--disable-component-update', '--disable-sync',
   '--disable-domain-reliability', '--disable-default-apps', '--disable-crash-reporter',
@@ -182,6 +182,12 @@ async function mouse(node, type, x, y, button = 'none', wheelDirection = 'none')
     event: { type, x, y, button, wheelDirection } });
 }
 async function click(node) {
+  const current = await dialog();
+  if (current && [...walk(current)].some(view =>
+    kind(view) === 'ScrollView' &&
+    [...walk(view)].some(child => child.nodeId === node.nodeId))) {
+    await scrollTo(node);
+  }
   const rect = await bounds(node);
   assert(rect.width > 0 && rect.height > 0);
   await mouse(node, 'mousePressed', Math.floor(rect.width / 2), Math.floor(rect.height / 2), 'left');
@@ -210,8 +216,7 @@ async function menuText(item) {
 async function activateItem(index, keyboard = true) {
   const current = await until('menu', menu);
   if (keyboard) {
-    // Same native row/Enter route used by workspace-smoke.mjs's reliable UI
-    // tests; selects the intended item even while a popup is animating.
+    // Selects the intended item even while a popup is animating.
     const item = (await menuItems())[index];
     assert(item, `Missing menu item ${index}`);
     await ui('DOM.dispatchKeyEvent', { nodeId: item.nodeId, event: {
@@ -231,10 +236,23 @@ async function activateItem(index, keyboard = true) {
   await until('popup closes', async () => !(await menu()));
 }
 async function openDialog() {
-  await click(await labeled('ImageButton', 'Workspace profiles', 'TooltipText'));
-  await until('profile menu', menu);
-  // Native menu starts with no selection: Down twice selects Edit active.
-  await activateItem(1);
+  await click((await nodes()).find(
+    node => kind(node) === 'AvatarToolbarButton'));
+  const item = await until('profile menu', async () => {
+    const rows = (await nodes()).filter(
+      node => kind(node) === 'MenuButtonRowView');
+    for (const node of rows) {
+      const labels = [...walk(node)].filter(child => kind(child) === 'Label');
+      for (const label of labels) {
+        if ((await property(label, 'Text'))?.toLowerCase() ===
+            'customize profile') {
+          return node;
+        }
+      }
+    }
+    return false;
+  });
+  await click(item);
   return until('Edit profile dialog', dialog);
 }
 async function tab(index) {
@@ -327,7 +345,8 @@ try {
   await ui('DOM.enable');
   const debug = (await readFile(join(data, 'DevToolsActivePort'), 'utf8')).trim().split('\n');
   ({ socket: debugSocket, send } = await connect(`ws://127.0.0.1:${debug[0]}${debug[1]}`));
-  await until('workspace', async () => (await nodes()).some(node => kind(node) === 'ProfileGroupView'));
+  await until('browser window', async () => (await nodes()).some(
+    node => kind(node) === 'BrowserView'));
   await openDialog();
   await tab(1);
   const timezone = await control('Timezone', 'Textfield');

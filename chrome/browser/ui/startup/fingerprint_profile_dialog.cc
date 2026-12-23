@@ -43,8 +43,11 @@
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
 #include "components/content_settings/core/common/content_settings_utils.h"
+#include "components/embedder_support/user_agent_utils.h"
 #include "components/prefs/pref_service.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
+#include "content/public/browser/gpu_data_manager.h"
+#include "gpu/config/gpu_info.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/ime/text_input_type.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -58,6 +61,8 @@
 #include "ui/color/color_id.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
+#include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -72,6 +77,7 @@
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/tabbed_pane/tabbed_pane.h"
+#include "ui/views/controls/textarea/textarea.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/layout/box_layout.h"
@@ -109,6 +115,8 @@ constexpr std::array<int, 6> kCores = {0, 4, 6, 8, 10, 12};
 constexpr std::array<int, 5> kMemory = {0, 4, 8, 16, 32};
 constexpr int kMaxScreenDimension = 32768;
 constexpr int kMaxUserAgentLength = 512;
+constexpr int kRowLabelWidth = 145;
+constexpr int kRowSpacing = 12;
 
 std::unique_ptr<views::View> Column(gfx::Insets insets = gfx::Insets(12)) {
   auto view = std::make_unique<views::View>();
@@ -128,11 +136,24 @@ std::unique_ptr<views::ScrollView> ScrollPage(
   return scroll;
 }
 
-std::vector<std::string> Languages() {
+struct Language {
+  std::string code;
+  std::u16string label;
+};
+
+// Accept languages labelled like "English (en-US)", sorted by label.
+std::vector<Language> Languages() {
   std::vector<std::string> codes;
   l10n_util::GetAcceptLanguages(&codes);
-  std::ranges::sort(codes);
-  return codes;
+  std::vector<Language> languages;
+  for (const auto& code : codes) {
+    const auto name = l10n_util::GetDisplayNameForLocale(
+        code.substr(0, code.find('-')), "en", /*is_for_ui=*/false);
+    const auto id = base::ASCIIToUTF16(code);
+    languages.emplace_back(code, name.empty() ? id : name + u" (" + id + u")");
+  }
+  std::ranges::sort(languages, {}, &Language::label);
+  return languages;
 }
 
 std::vector<TimeZoneChoice> PlaceChoices(
@@ -222,13 +243,20 @@ int ReadScreenDimension(const views::Textfield* field) {
 template <typename T>
 T* AddRow(views::View* parent,
           const std::u16string& title,
-          std::unique_ptr<T> control) {
+          std::unique_ptr<T> control,
+          bool tall = false) {
   auto* row = parent->AddChildView(std::make_unique<views::View>());
   auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 12));
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), kRowSpacing));
   auto* label = row->AddChildView(std::make_unique<views::Label>(title));
-  label->SetPreferredSize(gfx::Size(145, label->GetPreferredSize().height()));
+  label->SetPreferredSize(
+      gfx::Size(kRowLabelWidth, label->GetPreferredSize().height()));
   label->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
+  if (tall) {
+    // Level with the control's first line.
+    label->SetVerticalAlignment(gfx::ALIGN_TOP);
+    label->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(8, 0, 0, 0)));
+  }
   control->GetViewAccessibility().SetName(title);
   auto* result = row->AddChildView(std::move(control));
   layout->SetFlexForView(result, 1);
@@ -249,26 +277,18 @@ views::Combobox* AddChoice(views::View* parent,
   return AddRow(parent, title, std::move(box));
 }
 
-views::Combobox* AddList(views::View* parent,
-                         const std::u16string& title,
-                         const std::u16string& default_label,
-                         const std::vector<std::string>& values,
-                         const std::string* current) {
-  std::vector<std::u16string> choices{default_label};
+views::Combobox* AddLanguageChoice(views::View* parent,
+                                   const std::vector<Language>& languages,
+                                   const std::string* current) {
+  std::vector<std::u16string> choices{u"Default"};
   size_t selected = 0;
-  for (const auto& value : values) {
-    if (current && *current == value) {
+  for (const auto& language : languages) {
+    if (current && *current == language.code) {
       selected = choices.size();
     }
-    choices.push_back(base::UTF8ToUTF16(value));
+    choices.push_back(language.label);
   }
-  return AddChoice(parent, title, choices, selected);
-}
-
-std::string SelectedValue(const views::Combobox* box,
-                          const std::vector<std::string>& values) {
-  const size_t index = box->GetSelectedIndex().value_or(0);
-  return index ? values[index - 1] : std::string();
+  return AddChoice(parent, u"Language", choices, selected);
 }
 
 views::Textfield* AddText(views::View* parent,
@@ -304,6 +324,27 @@ views::Combobox* AddNumberChoice(views::View* parent,
   return AddChoice(parent, title, choices, selected);
 }
 
+views::View* AddButtonRow(views::View* parent) {
+  auto* row = parent->AddChildView(std::make_unique<views::View>());
+  row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+  return row;
+}
+
+class ProxyTextarea : public views::Textarea {
+  METADATA_HEADER(ProxyTextarea, views::Textarea)
+
+ public:
+  // Return adds a line instead of pressing the dialog's default button.
+  bool SkipDefaultKeyEventProcessing(const ui::KeyEvent& event) override {
+    return event.key_code() == ui::VKEY_RETURN ||
+           views::Textarea::SkipDefaultKeyEventProcessing(event);
+  }
+};
+
+BEGIN_METADATA(ProxyTextarea)
+END_METADATA
+
 class ProfileIconPicker : public views::View {
   METADATA_HEADER(ProfileIconPicker, views::View)
 
@@ -311,19 +352,20 @@ class ProfileIconPicker : public views::View {
   explicit ProfileIconPicker(std::optional<size_t> selected_index)
       : selected_index_(selected_index) {
     SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 4));
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 6));
     GetViewAccessibility().SetRole(ax::mojom::Role::kListBox);
-    std::vector<size_t> indices{profiles::GetPlaceholderAvatarIndex()};
+    const size_t placeholder = profiles::GetPlaceholderAvatarIndex();
+    std::vector<size_t> indices{placeholder};
     for (size_t index = profiles::GetModernAvatarIconStartIndex();
          index < profiles::GetDefaultAvatarIconCount(); ++index) {
       indices.push_back(index);
     }
     views::View* row = nullptr;
     for (size_t i = 0; i < indices.size(); ++i) {
-      if (i % 8 == 0) {
+      if (i % 10 == 0) {
         row = AddChildView(std::make_unique<views::View>());
         row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 6));
       }
       const size_t index = indices[i];
       auto* button = row->AddChildView(
@@ -333,8 +375,11 @@ class ProfileIconPicker : public views::View {
           views::Button::STATE_NORMAL,
           ui::ImageModel::FromImage(profiles::GetSizedAvatarIcon(
               ui::ResourceBundle::GetSharedInstance().GetImageNamed(
-                  profiles::GetDefaultAvatarIconResourceIDAtIndex(index)),
-              36, 36, profiles::SHAPE_CIRCLE)));
+                  // The placeholder's default resource is not square.
+                  index == placeholder
+                      ? profiles::GetPlaceholderAvatarIconResourceID()
+                      : profiles::GetDefaultAvatarIconResourceIDAtIndex(index)),
+              44, 44, profiles::SHAPE_CIRCLE)));
       button->SetTooltipText(l10n_util::GetStringUTF16(
           profiles::GetDefaultAvatarLabelResourceIDAtIndex(index)));
       button->GetViewAccessibility().SetRole(ax::mojom::Role::kListBoxOption);
@@ -357,8 +402,11 @@ class ProfileIconPicker : public views::View {
     for (const auto& [index, button] : buttons_) {
       const bool selected = selected_index_ == index;
       button->SetBorder(
-          selected ? views::CreateRoundedRectBorder(2, 8, ui::kColorSysPrimary)
-                   : views::CreateEmptyBorder(2));
+          // A circle around the 44px icon, with a 2px gap.
+          selected ? views::CreatePaddedBorder(views::CreateRoundedRectBorder(
+                                                   2, 26, ui::kColorSysPrimary),
+                                               gfx::Insets(2))
+                   : views::CreateEmptyBorder(4));
       button->GetViewAccessibility().SetIsSelected(selected);
     }
   }
@@ -376,7 +424,8 @@ class ProfileDialogContents : public views::View,
  public:
   ProfileDialogContents(Profile* profile,
                         const std::u16string& name,
-                        int max_page_height)
+                        int max_page_height,
+                        const gfx::Size& screen_size)
       : profile_(profile ? profile->GetWeakPtr() : nullptr),
         is_new_profile_(!profile),
         proxy_changed_(!profile) {
@@ -404,53 +453,69 @@ class ProfileDialogContents : public views::View,
       avatar_index = storage.ChooseAvatarIconIndexForNewProfile();
     }
     icon_picker_ = AddRow(general.get(), u"Icon",
-                          std::make_unique<ProfileIconPicker>(avatar_index));
-    proxy_ = AddText(general.get(), u"Proxy", u"");
-    proxy_->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
+                          std::make_unique<ProfileIconPicker>(avatar_index),
+                          /*tall=*/true);
+    tabs->AddTab(u"General", ScrollPage(std::move(general), max_page_height));
+
+    auto proxy_page = Column();
+    proxy_ = AddRow(proxy_page.get(), u"Proxy servers",
+                    std::make_unique<ProxyTextarea>(), /*tall=*/true);
+    proxy_->SetPreferredSize(gfx::Size(0, 120));
     if (prefs) {
       proxy_->SetText(profile_http_proxy::Read(*prefs));
     }
     proxy_->SetPlaceholderText(
-        u"host:port[:username:password] (empty: direct)");
+        u"host:port:username:password\nsocks5://host:port");
     proxy_->SetController(this);
-    detect_ = AddRow(
-        general.get(), u"Proxy location",
+    // Lines up with the fields above.
+    auto* details = proxy_page->AddChildView(
+        Column(gfx::Insets::TLBR(0, kRowLabelWidth + kRowSpacing, 0, 0)));
+    const auto add_help = [details](const std::u16string& text) {
+      auto* help = details->AddChildView(std::make_unique<views::Label>(text));
+      help->SetMultiLine(true);
+      help->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    };
+    add_help(
+        u"One proxy per line, or empty for none. Chrome uses the first and "
+        u"moves down when it cannot connect. Start a line with https:// or "
+        u"socks5:// for those types; SOCKS5 cannot use a username and "
+        u"password.");
+    detect_ = AddButtonRow(details)->AddChildView(
         std::make_unique<views::MdTextButton>(
             base::BindRepeating(&ProfileDialogContents::DetectProxyLocation,
                                 base::Unretained(this)),
-            u"Detect location from proxy"));
-    auto* detect_help = general->AddChildView(
-        std::make_unique<views::Label>(u"Uses saved proxy only. Save proxy "
-                                       u"edits and reopen before detecting."));
-    detect_help->SetMultiLine(true);
-    detect_help->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    detection_panel_ = general->AddChildView(Column(gfx::Insets()));
+            u"Detect location"));
+    add_help(
+        u"Detection uses the first saved proxy. Save proxy edits and reopen "
+        u"first.");
+    detection_panel_ = details->AddChildView(Column(gfx::Insets()));
     detection_text_ =
         detection_panel_->AddChildView(std::make_unique<views::Label>());
     detection_text_->SetMultiLine(true);
     detection_text_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    auto* actions = AddButtonRow(detection_panel_);
     detection_continue_ =
-        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+        actions->AddChildView(std::make_unique<views::MdTextButton>(
             base::BindRepeating(&ProfileDialogContents::StartProxyDetection,
                                 base::Unretained(this)),
             u"Continue"));
     detection_apply_ =
-        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+        actions->AddChildView(std::make_unique<views::MdTextButton>(
             base::BindRepeating(&ProfileDialogContents::ApplyProxyLocation,
                                 base::Unretained(this)),
             u"Apply"));
     detection_cancel_ =
-        detection_panel_->AddChildView(std::make_unique<views::MdTextButton>(
+        actions->AddChildView(std::make_unique<views::MdTextButton>(
             base::BindRepeating(&ProfileDialogContents::CancelProxyDetection,
                                 base::Unretained(this)),
             u"Cancel detection"));
     detection_panel_->SetVisible(false);
     if (is_new_profile_) {
       block_permissions_ =
-          general->AddChildView(std::make_unique<views::Checkbox>(
+          details->AddChildView(std::make_unique<views::Checkbox>(
               u"Block location, camera and microphone"));
     }
-    tabs->AddTab(u"General", ScrollPage(std::move(general), max_page_height));
+    tabs->AddTab(u"Proxy", ScrollPage(std::move(proxy_page), max_page_height));
 
     const std::string* off_value = settings.FindString("off");
     const auto off =
@@ -474,6 +539,8 @@ class ProfileDialogContents : public views::View,
     restart->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     rows_ = page->AddChildView(Column(gfx::Insets()));
 
+    // Hidden Custom fields start with the browser's current values, so that
+    // choosing Custom shows something valid to edit.
     const auto user_agent = text("user_agent");
     user_agent_mode_ = AddChoice(rows_, u"User Agent", {u"Default", u"Custom"},
                                  user_agent.empty() ? 0 : 1);
@@ -485,10 +552,14 @@ class ProfileDialogContents : public views::View,
             base::BindRepeating(&ProfileDialogContents::RandomUserAgent,
                                 base::Unretained(this)),
             u"Random"));
-    user_agent_ = AddText(rows_, u"Custom User Agent", user_agent);
+    user_agent_ =
+        AddText(rows_, u"Custom User Agent",
+                user_agent.empty()
+                    ? base::ASCIIToUTF16(embedder_support::GetUserAgent())
+                    : user_agent);
     user_agent_->SetPlaceholderText(u"Printable ASCII, up to 512 characters");
-    language_ = AddList(rows_, u"Language", u"Default", languages_,
-                        settings.FindString("language"));
+    language_ =
+        AddLanguageChoice(rows_, languages_, settings.FindString("language"));
     const auto timezones = BuildTimeZoneChoices();
     timezone_ = AddRow(rows_, u"Timezone",
                        std::make_unique<SearchableProfilePicker>(timezones));
@@ -543,10 +614,12 @@ class ProfileDialogContents : public views::View,
     screen_mode_ =
         AddChoice(rows_, u"Screen resolution", {u"Follow device", u"Custom"},
                   width && height ? 1 : 0);
-    screen_width_ = AddText(rows_, u"Screen width",
-                            width ? base::NumberToString16(width) : u"");
-    screen_height_ = AddText(rows_, u"Screen height",
-                             height ? base::NumberToString16(height) : u"");
+    screen_width_ =
+        AddText(rows_, u"Screen width",
+                base::NumberToString16(width ? width : screen_size.width()));
+    screen_height_ =
+        AddText(rows_, u"Screen height",
+                base::NumberToString16(height ? height : screen_size.height()));
     screen_width_->SetPlaceholderText(u"1–32768 CSS pixels");
     screen_height_->SetPlaceholderText(u"1–32768 CSS pixels");
     webrtc_ = AddChoice(rows_, u"WebRTC", {u"Real", u"Disable non-proxied UDP"},
@@ -564,8 +637,13 @@ class ProfileDialogContents : public views::View,
     metadata_ =
         AddChoice(rows_, u"WebGL metadata", {u"Noise", u"Custom", u"Close"},
                   is_off("webgl-metadata") ? 2 : (custom ? 1 : 0));
-    vendor_ = AddText(rows_, u"Custom vendor", text("vendor"));
-    renderer_ = AddText(rows_, u"Custom renderer", text("renderer"));
+    const auto gpu = content::GpuDataManager::GetInstance()->GetGPUInfo();
+    vendor_ =
+        AddText(rows_, u"Custom vendor",
+                custom ? text("vendor") : base::UTF8ToUTF16(gpu.gl_vendor));
+    renderer_ =
+        AddText(rows_, u"Custom renderer",
+                custom ? text("renderer") : base::UTF8ToUTF16(gpu.gl_renderer));
     webgpu_ =
         AddChoice(rows_, u"WebGPU", {u"Based on WebGL", u"Real", u"Block"},
                   settings.FindBool("block_webgpu").value_or(false)
@@ -578,10 +656,12 @@ class ProfileDialogContents : public views::View,
     auto update = base::BindRepeating(&ProfileDialogContents::UpdateControls,
                                       base::Unretained(this));
     enabled_->SetCallback(update);
-    for (const auto* choice : {&user_agent_mode_, &screen_mode_, &metadata_,
-                               &location_, &local_ports_}) {
+    for (const auto* choice :
+         {&user_agent_mode_, &screen_mode_, &metadata_, &local_ports_}) {
       (*choice)->SetCallback(update);
     }
+    location_->SetCallback(base::BindRepeating(
+        &ProfileDialogContents::LocationModeChanged, base::Unretained(this)));
     for (const auto* field :
          {&user_agent_, &screen_width_, &screen_height_, &latitude_,
           &longitude_, &accuracy_, &port_exceptions_}) {
@@ -675,7 +755,9 @@ class ProfileDialogContents : public views::View,
       settings.Set("user_agent", base::UTF16ToUTF8(base::TrimWhitespace(
                                      user_agent_->GetText(), base::TRIM_ALL)));
     }
-    settings.Set("language", SelectedValue(language_, languages_));
+    const size_t language = language_->GetSelectedIndex().value_or(0);
+    settings.Set("language",
+                 language ? languages_[language - 1].code : std::string());
     settings.Set("timezone", timezone_->selected() ? timezone_->selected()->id
                                                    : std::string());
     static constexpr auto kLocationModes =
@@ -726,20 +808,35 @@ class ProfileDialogContents : public views::View,
     UpdateControls();
   }
 
+  void FillCoordinates(std::string_view zone) {
+    for (const auto& place : ProfileDialogPlaces()) {
+      if (CanonicalTimeZone(place.zone) == zone) {
+        latitude_->SetText(base::NumberToString16(place.latitude));
+        longitude_->SetText(base::NumberToString16(place.longitude));
+        if (accuracy_->GetText().empty()) {
+          accuracy_->SetText(u"1000");
+        }
+        break;
+      }
+    }
+  }
+
+  void LocationModeChanged() {
+    if (location_->GetSelectedIndex() == 3u && latitude_->GetText().empty() &&
+        longitude_->GetText().empty()) {
+      // Start near the profile's timezone. Reading the device's real position
+      // would need its location permission.
+      const auto* zone = timezone_->selected();
+      FillCoordinates(zone && !zone->id.empty() ? zone->id : SystemTimeZone());
+    }
+    UpdateControls();
+  }
+
   void PlaceChanged() {
     if (const auto* choice = place_->selected()) {
-      for (const auto& place : ProfileDialogPlaces()) {
-        if (CanonicalTimeZone(place.zone) == choice->id) {
-          latitude_->SetText(base::NumberToString16(place.latitude));
-          longitude_->SetText(base::NumberToString16(place.longitude));
-          if (accuracy_->GetText().empty()) {
-            accuracy_->SetText(u"1000");
-          }
-          if (also_timezone_->GetChecked()) {
-            timezone_->SelectId(choice->id);
-          }
-          break;
-        }
+      FillCoordinates(choice->id);
+      if (also_timezone_->GetChecked()) {
+        timezone_->SelectId(choice->id);
       }
     }
     UpdateControls();
@@ -774,7 +871,7 @@ class ProfileDialogContents : public views::View,
     }
     if (!detection_consent_) {
       ShowDetectionPanel(
-          u"Send one HTTPS request through this profile's saved proxy to "
+          u"Send one HTTPS request through this profile's first saved proxy to "
           u"ipinfo.io (third party)? The service learns the proxy exit IP and "
           u"ordinary HTTP/TLS metadata. No cookies, profile name, existing "
           u"coordinates or proxy credentials are sent to that service.",
@@ -970,7 +1067,7 @@ class ProfileDialogContents : public views::View,
   raw_ptr<views::Textfield> proxy_ = nullptr;
   bool can_accept_ = true;
   raw_ptr<views::Label> error_ = nullptr;
-  const std::vector<std::string> languages_ = Languages();
+  const std::vector<Language> languages_ = Languages();
   raw_ptr<views::Textfield> name_ = nullptr;
   raw_ptr<ProfileIconPicker> icon_picker_ = nullptr;
   raw_ptr<views::Checkbox> block_permissions_ = nullptr;
@@ -1095,12 +1192,14 @@ void ShowProfileDialog(gfx::NativeWindow parent,
   delegate->SetButtonLabel(ui::mojom::DialogButton::kOk,
                            is_new_profile ? u"Create" : u"Save");
   // Leave room for native window chrome, tabs, and the dialog button row.
-  const gfx::Rect work_area =
-      parent_widget ? parent_widget->GetWorkAreaBoundsInScreen()
-                    : display::Screen::Get()->GetPrimaryDisplay().work_area();
-  const int max_page_height = std::clamp(work_area.height() - 160, 100, 480);
-  auto* contents = delegate->SetContentsView(
-      std::make_unique<ProfileDialogContents>(profile, name, max_page_height));
+  auto* screen = display::Screen::Get();
+  const auto current = parent ? screen->GetDisplayNearestWindow(parent)
+                              : screen->GetPrimaryDisplay();
+  const int max_page_height =
+      std::clamp(current.work_area().height() - 160, 100, 480);
+  auto* contents =
+      delegate->SetContentsView(std::make_unique<ProfileDialogContents>(
+          profile, name, max_page_height, current.size()));
   delegate->SetAcceptCallbackWithClose(base::BindRepeating(
       &ProfileDialogContents::PrepareToAccept, base::Unretained(contents)));
   delegate->SetButtonEnabled(ui::mojom::DialogButton::kOk,

@@ -18,6 +18,7 @@
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
 #include "net/base/network_anonymization_key.h"
+#include "net/proxy_resolution/proxy_config.h"
 #include "net/proxy_resolution/proxy_info.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -44,7 +45,13 @@ void ProxyLocationRequest::Start(Profile& profile, const GURL& endpoint) {
   observation_.Observe(&profile);
   const ProxyConfigDictionary config(
       profile.GetPrefs()->GetDict(proxy_config::prefs::kProxy).Clone());
-  if (!config.GetProxyServer(&expected_proxy_) || expected_proxy_.empty()) {
+  std::string servers;
+  net::ProxyConfig::ProxyRules rules;
+  if (config.GetProxyServer(&servers)) {
+    rules.ParseFromString(servers);
+  }
+  expected_proxies_ = rules.single_proxies;
+  if (expected_proxies_.IsEmpty()) {
     Fail(u"No saved profile proxy configured.");
     return;
   }
@@ -71,13 +78,13 @@ void ProxyLocationRequest::OnProxyLookupComplete(
     int32_t net_error,
     const std::optional<net::ProxyInfo>& proxy_info) {
   receiver_.reset();
-  if (net_error != net::OK || !proxy_info || proxy_info->is_empty() ||
-      proxy_info->proxy_list().size() != 1 ||
-      !proxy_info->proxy_chain().is_single_proxy() ||
-      !proxy_info->proxy_chain().First().is_http() ||
-      proxy_info->proxy_chain().First().host_port_pair().ToString() !=
-          expected_proxy_) {
-    Fail(u"Saved proxy is not the effective route. No location request sent.");
+  // A proxy that failed recently moves to the end of the effective list, so
+  // this also stops when Chrome currently skips the first proxy.
+  if (net_error != net::OK || !proxy_info ||
+      !proxy_info->proxy_list().Equals(expected_proxies_)) {
+    Fail(
+        u"The first saved proxy is not the effective route, or failed "
+        u"recently. No location request sent.");
     return;
   }
   auto request = std::make_unique<network::ResourceRequest>();
@@ -120,6 +127,11 @@ void ProxyLocationRequest::OnDownloaded(std::optional<std::string> body) {
   if (loader_->NetError() != net::OK || !body) {
     Fail(u"Proxy location request failed: " +
          base::UTF8ToUTF16(net::ErrorToShortString(loader_->NetError())));
+    return;
+  }
+  const auto* response = loader_->ResponseInfo();
+  if (!response || response->proxy_chain != expected_proxies_.First()) {
+    Fail(u"The first saved proxy did not answer. Location not detected.");
     return;
   }
   auto result = ParseProxyLocation(*body);

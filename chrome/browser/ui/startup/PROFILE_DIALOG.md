@@ -7,12 +7,26 @@ the current profile. With no window open, creation uses a centered, non-modal
 dialog. Chrome's own theme-color page remains available through the app menu's
 profile entry or Settings.
 
-The General tab edits the name, built-in avatar icon and profile proxy. The icon
-grid supports mouse and keyboard selection; saving without picking an icon keeps
-the current avatar, including a Google account photo. Fingerprint controls edit
-the existing `privacy.fingerprint` preferences. Restart Chromium after saving to
-apply all fingerprint changes to existing renderers. Proxy detection uses only
-the already-saved proxy.
+The General tab edits the name and built-in avatar icon. The icon grid supports
+mouse and keyboard selection; saving without picking an icon keeps the current
+avatar, including a Google account photo. Fingerprint controls edit the existing
+`privacy.fingerprint` preferences. Choosing Custom fills the new fields with
+current values: Chrome's own user agent, this screen's size, this Mac's GPU
+strings, and coordinates for the selected (or system) timezone. Restart Chromium
+after saving to apply all fingerprint changes to existing renderers.
+
+The Proxy tab takes one `[scheme://]host:port[:username:password]` per line:
+
+| Scheme | Without a login | With a login |
+| --- | --- | --- |
+| `http://` (default) | Yes | Yes |
+| `https://` | Yes | Yes |
+| `socks5://` | Yes | No, Chrome has no SOCKS5 login |
+
+Chrome uses the first proxy and moves down only when it cannot connect. A
+rejected login or an error page from the proxy does not move to the next line,
+and there is never a direct fallback. Failed proxies are skipped for a few
+minutes. The same proxy cannot be listed twice, even with different logins.
 
 ## Timezone and Custom location
 
@@ -61,11 +75,12 @@ Windows/Linux/mobile UA strings would not be consistent with that platform.
 
 ## Detect location from proxy
 
-**General → Detect location from proxy** uses the existing profile's default
-StoragePartition/network context and saved proxy credentials, just like browser
-requests. It does not temporarily save edits, use a system context, or fall back
-to a direct request. New profiles and unsaved proxy changes must be saved, then
-the dialog reopened before detection. The effective route is checked before HTTP.
+**Proxy → Detect location** uses only the first saved proxy, with the profile's
+default StoragePartition/network context and saved proxy credentials, just like
+browser requests. It does not temporarily save edits, use a system context, or
+fall back to another proxy's answer or a direct request. New profiles and unsaved
+proxy changes must be saved, then the dialog reopened before detection. The
+effective route is checked before HTTP.
 
 Before the first request in a dialog session, a notice requires **Continue** and
 explains that the third party learns the proxy exit IP and ordinary HTTP/TLS

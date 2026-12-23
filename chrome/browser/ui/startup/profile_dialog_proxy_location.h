@@ -18,6 +18,7 @@
 #include "chrome/browser/ui/startup/profile_dialog_data.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "mojo/public/cpp/bindings/receiver.h"
+#include "net/proxy_resolution/proxy_list.h"
 #include "services/network/public/mojom/proxy_lookup_client.mojom.h"
 #include "url/gurl.h"
 
@@ -54,7 +55,7 @@ class ProxyLocationRequest : public network::mojom::ProxyLookupClient,
   Callback callback_;
   raw_ptr<Profile> profile_ = nullptr;
   GURL endpoint_;
-  std::string expected_proxy_;
+  net::ProxyList expected_proxies_;
   base::ScopedObservation<Profile, ProfileObserver> observation_{this};
   PrefChangeRegistrar pref_changes_;
   mojo::Receiver<network::mojom::ProxyLookupClient> receiver_{this};

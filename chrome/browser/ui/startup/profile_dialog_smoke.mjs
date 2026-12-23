@@ -348,7 +348,7 @@ try {
   await until('browser window', async () => (await nodes()).some(
     node => kind(node) === 'BrowserView'));
   await openDialog();
-  await tab(1);
+  await tab(2);
   const timezone = await control('Timezone', 'Textfield');
   assert((await property(timezone, 'Text')).includes('Asia/Ho_Chi_Minh'));
   assert(!(await property(timezone, 'Text')).includes('Saigon'));
@@ -372,6 +372,9 @@ try {
   await scrollTo(location);
   await click(location);
   await activateItem(3);
+  assert(Math.abs(Number(await property(await control('Latitude', 'Textfield'), 'Text')) - 10.75) < 0.1);
+  assert.equal(await property(await labeled('MdTextButton', 'Save'), 'Enabled'), 'true');
+  console.log('PASS: Custom location starts at the timezone\'s coordinates.');
   const place = await control('Place', 'Textfield');
   await setText(place, 'ho chi');
   await capture('place-picker.png', (await tree()).children.find(widget =>
@@ -380,6 +383,14 @@ try {
   assert(Math.abs(Number(await property(await control('Latitude', 'Textfield'), 'Text')) - 10.75) < 0.1);
   assert(Math.abs(Number(await property(await control('Longitude', 'Textfield'), 'Text')) - 106.6667) < 0.1);
   console.log('PASS: searchable Place selection fills latitude, longitude and timezone.');
+  const resolution = await control('Screen resolution', 'Combobox');
+  await scrollTo(resolution);
+  await click(resolution);
+  await activateItem(1);
+  assert(Number(await property(await control('Screen width', 'Textfield'), 'Text')) > 0);
+  assert(Number(await property(await control('Screen height', 'Textfield'), 'Text')) > 0);
+  assert.equal(await property(await labeled('MdTextButton', 'Save'), 'Enabled'), 'true');
+  console.log('PASS: Custom screen resolution starts at the current screen size.');
   const random = await labeled('MdTextButton', 'Random');
   await scrollTo(random);
   await click(random);
@@ -388,14 +399,14 @@ try {
   assert(chosenUA.startsWith('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'));
   await capture('user-agent-random.png', await dialog());
   console.log('PASS: Random chooses Custom and fills a desktop macOS Chrome UA.');
-  await tab(0);
-  await click(await labeled('MdTextButton', 'Detect location from proxy'));
+  await tab(1);
+  await click(await labeled('MdTextButton', 'Detect location'));
   await expectLabelContaining('third party');
   assert.equal(hits, 0);
   await click(await labeled('MdTextButton', 'Cancel detection'));
   assert.equal(hits, 0);
   console.log('PASS: first-request privacy notice supports cancellation without network request.');
-  await click(await labeled('MdTextButton', 'Detect location from proxy'));
+  await click(await labeled('MdTextButton', 'Detect location'));
   await click(await labeled('MdTextButton', 'Continue'));
   const result = await expectLabelContaining('Proxy location found');
   assert.equal(hits, 1);
@@ -408,7 +419,7 @@ try {
     responseMode = mode;
     const before = hits;
     const start = Date.now();
-    await click(await labeled('MdTextButton', 'Detect location from proxy'));
+    await click(await labeled('MdTextButton', 'Detect location'));
     await expectLabelContaining(mode === 'bad' ? 'Bad location reply' :
       mode === 'timeout' ? 'timed out after 10 seconds' : 'request failed');
     assert.equal(hits, before + 1, 'Exactly one request, no retries or redirects');
@@ -416,10 +427,10 @@ try {
     console.log(`PASS: proxy detection ${mode} response rejected; no retries or silent field changes.`);
   }
   responseMode = 'good';
-  await click(await labeled('MdTextButton', 'Detect location from proxy'));
+  await click(await labeled('MdTextButton', 'Detect location'));
   await expectLabelContaining('Proxy location found');
   await click(await labeled('MdTextButton', 'Apply'));
-  await tab(1);
+  await tab(2);
   assert.equal(await property(await control('Latitude', 'Textfield'), 'Text'), '10.75');
   assert.equal(await property(await control('Accuracy (meters)', 'Textfield'), 'Text'), '50000');
   await click(await labeled('MdTextButton', 'Save'));
@@ -435,9 +446,10 @@ try {
   console.log('PASS: explicit Apply + Save persists canonical timezone, detected coordinates and Random UA; proxy credentials unchanged.');
   // Reopen then edit proxy to empty: detection must not use a system/direct route.
   await openDialog();
-  await setText(await control('Proxy', 'Textfield'), '');
+  await tab(1);
+  await setText(await control('Proxy servers', 'ProxyTextarea'), '');
   const before = hits;
-  await click(await labeled('MdTextButton', 'Detect location from proxy'));
+  await click(await labeled('MdTextButton', 'Detect location'));
   await expectLabelContaining('No saved profile proxy configured');
   assert.equal(hits, before);
   console.log('PASS: unsaved/empty proxy prevents detection; no direct geolocation request.');

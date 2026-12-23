@@ -20,19 +20,22 @@ class AuthChallengeInfo;
 
 namespace profile_http_proxy {
 
+// Parses one [scheme://]host:port[:username:password] proxy per line, in
+// fallback order. The scheme is http (default), https or socks5; Chrome cannot
+// log in to SOCKS proxies, so those take no credentials.
 // Returns a validation message, or an empty string on success. If `config` is
 // supplied, also builds the proxy pref with any credentials in plain text.
 std::u16string Parse(std::u16string_view text,
                      base::DictValue* config = nullptr);
 
-// Reads the user's own proxy setting, even when a higher-priority proxy is
-// active.
+// Reads the user's own proxy setting in the format Parse() accepts, even when a
+// higher-priority proxy is active.
 std::u16string Read(const PrefService& prefs);
 
-// Returns whether the profile HTTP proxy is the active baseline setting.
+// Returns whether the profile proxy list is the active baseline setting.
 bool IsActive(const PrefService& prefs);
 
-// Replaces the user setting and clears cached credentials for the old proxy.
+// Replaces the user setting and clears cached credentials for the old proxies.
 void Save(Profile& profile, base::DictValue config);
 
 // Runs `callback` synchronously and returns true if the profile proxy handles

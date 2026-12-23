@@ -6,13 +6,19 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/functional/callback_helpers.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
+#include "base/types/expected.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
 #include "components/proxy_config/proxy_config_dictionary.h"
@@ -21,6 +27,7 @@
 #include "net/base/auth.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/proxy_server.h"
+#include "net/base/proxy_string_util.h"
 #include "services/network/public/mojom/clear_data_filter.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "url/gurl.h"
@@ -34,11 +41,19 @@ namespace {
 // Chrome's proxy config parser ignores this key. Keeping the credentials in
 // the user proxy dictionary binds them to the endpoint and setting owner;
 // they are not part of the proxy rules sent to the network service.
-// Keep the stored key unchanged for saved proxy logins.
+// Holds a dictionary from each proxy, spelled as in the proxy rules, to its
+// "username:password". Profiles saved before proxy lists hold the login of
+// their only proxy as a string. Keep the stored key unchanged for those.
 constexpr char kProfileProxyAuth[] = "workspace_auth";
 constexpr char kProfileProxyBypass[] = "<-loopback>";
-constexpr char16_t kInvalidProxy[] =
-    u"General tab: use host:port or host:port:username:password.";
+constexpr std::u16string_view kInvalidProxy =
+    u"use host:port or host:port:username:password.";
+constexpr std::u16string_view kInvalidScheme =
+    u"use http://, https:// or socks5://, or no prefix for HTTP.";
+constexpr std::u16string_view kSocksLogin =
+    u"SOCKS5 proxies with a username and password are not supported.";
+constexpr std::u16string_view kDuplicateProxy =
+    u"this proxy is already listed.";
 
 size_t AuthSeparator(std::string_view auth) {
   const size_t separator = auth.find(':');
@@ -51,23 +66,37 @@ size_t AuthSeparator(std::string_view auth) {
   return separator;
 }
 
-std::string ProfileProxyEndpoint(const base::DictValue& config) {
+// The profile's proxies in fallback order, spelled as in the proxy rules. Empty
+// when `config` was not saved by the profile dialog.
+std::vector<std::string> ProfileProxies(const base::DictValue& config) {
   const ProxyConfigDictionary proxy(config.Clone());
   ProxyPrefs::ProxyMode mode;
   std::string bypass;
-  std::string endpoint;
+  std::string servers;
   if (!proxy.GetMode(&mode) || mode != ProxyPrefs::MODE_FIXED_SERVERS ||
       !proxy.GetBypassList(&bypass) || bypass != kProfileProxyBypass ||
-      !proxy.GetProxyServer(&endpoint)) {
+      !proxy.GetProxyServer(&servers)) {
     return {};
   }
-  return endpoint;
+  return base::SplitString(servers, ",", base::TRIM_WHITESPACE,
+                           base::SPLIT_WANT_NONEMPTY);
+}
+
+// `proxy` must be one of ProfileProxies(config).
+const std::string* FindAuth(const base::DictValue& config,
+                            std::string_view proxy) {
+  const auto* auth = config.Find(kProfileProxyAuth);
+  if (!auth) {
+    return nullptr;
+  }
+  return auth->is_dict() ? auth->GetDict().FindString(proxy)
+                         : auth->GetIfString();
 }
 
 const std::string* MatchingAuth(const Profile& profile,
                                 const net::AuthChallengeInfo& challenge) {
-  if (!challenge.is_proxy ||
-      challenge.challenger.scheme() != url::kHttpScheme) {
+  const auto& challenger = challenge.challenger;
+  if (!challenge.is_proxy || !challenger.IsValid()) {
     return nullptr;
   }
   const PrefService& prefs = *profile.GetPrefs();
@@ -76,41 +105,42 @@ const std::string* MatchingAuth(const Profile& profile,
     return nullptr;
   }
   const auto& config = pref->GetValue()->GetDict();
-  if (ProfileProxyEndpoint(config) !=
-      net::HostPortPair::FromSchemeHostPort(challenge.challenger).ToString()) {
-    return nullptr;
-  }
-  return config.FindString(kProfileProxyAuth);
+  // Only HTTP and HTTPS proxies send challenges.
+  const std::string proxy = net::ProxyServerToProxyUri(net::ProxyServer(
+      challenger.scheme() == url::kHttpsScheme ? net::ProxyServer::SCHEME_HTTPS
+                                               : net::ProxyServer::SCHEME_HTTP,
+      net::HostPortPair::FromSchemeHostPort(challenger)));
+  return std::ranges::contains(ProfileProxies(config), proxy)
+             ? FindAuth(config, proxy)
+             : nullptr;
 }
 
-}  // namespace
+struct ParsedProxy {
+  // Spelled as in the proxy rules.
+  std::string proxy;
+  // Points into the parsed line. Empty without credentials.
+  std::string_view auth;
+};
 
-std::u16string Parse(std::u16string_view text, base::DictValue* config) {
-  if (text.empty()) {
-    if (config) {
-      *config = ProxyConfigDictionary::CreateSystem();
+base::expected<ParsedProxy, std::u16string_view> ParseLine(
+    std::string_view input) {
+  auto scheme = net::ProxyServer::SCHEME_HTTP;
+  if (const size_t scheme_end = input.find("://");
+      scheme_end != std::string_view::npos && scheme_end == input.find(':')) {
+    scheme = net::GetSchemeFromUriScheme(input.substr(0, scheme_end));
+    if (scheme != net::ProxyServer::SCHEME_HTTP &&
+        scheme != net::ProxyServer::SCHEME_HTTPS &&
+        scheme != net::ProxyServer::SCHEME_SOCKS5) {
+      return base::unexpected(kInvalidScheme);
     }
-    return {};
-  }
-
-  const std::string utf8 = base::UTF16ToUTF8(text);
-  std::string_view input(utf8);
-  if (base::StartsWith(input, "http://",
-                       base::CompareCase::INSENSITIVE_ASCII)) {
-    input.remove_prefix(7);
-  } else if (base::StartsWith(input, "socks",
-                              base::CompareCase::INSENSITIVE_ASCII) &&
-             input.find(':') == input.find("://") &&
-             input.find(':') != std::string_view::npos) {
-    return u"General tab: SOCKS proxies and SOCKS credentials are not "
-           u"supported.";
+    input.remove_prefix(scheme_end + 3);
   }
 
   // Bracketed IPv6 literals may contain colons within the host.
   const size_t host_end =
       input.find(':', input.starts_with('[') ? input.find(']') : 0);
   if (host_end == std::string_view::npos) {
-    return kInvalidProxy;
+    return base::unexpected(kInvalidProxy);
   }
   const auto host = input.substr(0, host_end);
   const auto port_and_auth = input.substr(host_end + 1);
@@ -122,28 +152,66 @@ std::u16string Parse(std::u16string_view text, base::DictValue* config) {
       !std::ranges::all_of(port, base::IsAsciiDigit<char>) ||
       !base::StringToUint(port, &port_number) || port_number == 0 ||
       port_number > 65535) {
-    return kInvalidProxy;
+    return base::unexpected(kInvalidProxy);
   }
   const auto server = net::ProxyServer::FromSchemeHostAndPort(
-      net::ProxyServer::SCHEME_HTTP, host, static_cast<uint16_t>(port_number));
+      scheme, host, static_cast<uint16_t>(port_number));
   if (!server.is_valid()) {
-    return kInvalidProxy;
+    return base::unexpected(kInvalidProxy);
   }
 
   std::string_view auth;
   if (port_end != std::string_view::npos) {
     auth = port_and_auth.substr(port_end + 1);
     if (AuthSeparator(auth) == std::string_view::npos) {
-      return kInvalidProxy;
+      return base::unexpected(kInvalidProxy);
     }
+    if (server.is_socks()) {
+      return base::unexpected(kSocksLogin);
+    }
+  }
+  return ParsedProxy{net::ProxyServerToProxyUri(server), auth};
+}
+
+}  // namespace
+
+std::u16string Parse(std::u16string_view text, base::DictValue* config) {
+  const std::string utf8 = base::UTF16ToUTF8(text);
+  std::vector<std::string> proxies;
+  base::DictValue logins;
+  int line_number = 0;
+  for (std::string_view line : base::SplitStringPiece(
+           utf8, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_ALL)) {
+    ++line_number;
+    if (line.empty()) {
+      continue;
+    }
+    auto parsed = ParseLine(line);
+    if (parsed.has_value() && std::ranges::contains(proxies, parsed->proxy)) {
+      parsed = base::unexpected(kDuplicateProxy);
+    }
+    if (!parsed.has_value()) {
+      return base::StrCat({u"Proxy tab, line ",
+                           base::NumberToString16(line_number), u": ",
+                           parsed.error()});
+    }
+    if (!parsed->auth.empty()) {
+      logins.Set(parsed->proxy, parsed->auth);
+    }
+    proxies.push_back(std::move(parsed->proxy));
   }
 
   if (config) {
-    // A single HTTP proxy, no DIRECT fallback and no implicit loopback bypass.
+    if (proxies.empty()) {
+      *config = ProxyConfigDictionary::CreateSystem();
+      return {};
+    }
+    // Chrome moves to the next proxy when one cannot be reached. There is no
+    // DIRECT fallback and no implicit loopback bypass.
     *config = ProxyConfigDictionary::CreateFixedServers(
-        server.host_port_pair().ToString(), kProfileProxyBypass);
-    if (!auth.empty()) {
-      config->Set(kProfileProxyAuth, auth);
+        base::JoinString(proxies, ","), kProfileProxyBypass);
+    if (!logins.empty()) {
+      config->Set(kProfileProxyAuth, std::move(logins));
     }
   }
   return {};
@@ -155,19 +223,23 @@ std::u16string Read(const PrefService& prefs) {
     return {};
   }
   const auto& config = user_value->GetDict();
-  const auto endpoint = ProfileProxyEndpoint(config);
-  auto text = base::UTF8ToUTF16(endpoint);
-  if (const auto* auth = config.FindString(kProfileProxyAuth);
-      !endpoint.empty() && auth) {
-    text += u":" + base::UTF8ToUTF16(*auth);
+  std::string text;
+  for (const auto& proxy : ProfileProxies(config)) {
+    if (!text.empty()) {
+      text += '\n';
+    }
+    text += proxy;
+    if (const auto* auth = FindAuth(config, proxy)) {
+      base::StrAppend(&text, {":", *auth});
+    }
   }
-  return text;
+  return base::UTF8ToUTF16(text);
 }
 
 bool IsActive(const PrefService& prefs) {
   const auto* pref = prefs.FindPreference(proxy_config::prefs::kProxy);
   return pref && pref->IsUserControlled() &&
-         !ProfileProxyEndpoint(pref->GetValue()->GetDict()).empty();
+         !ProfileProxies(pref->GetValue()->GetDict()).empty();
 }
 
 void Save(Profile& profile, base::DictValue config) {
@@ -175,15 +247,20 @@ void Save(Profile& profile, base::DictValue config) {
   const auto* previous = prefs.GetUserPrefValue(proxy_config::prefs::kProxy);
   if (previous && previous->is_dict() && previous->GetDict() != config) {
     const auto& previous_config = previous->GetDict();
-    const auto endpoint = ProfileProxyEndpoint(previous_config);
-    if (!endpoint.empty() && previous_config.FindString(kProfileProxyAuth)) {
-      const auto origin = url::Origin::Create(GURL("http://" + endpoint));
+    std::vector<url::Origin> origins;
+    for (const auto& proxy : ProfileProxies(previous_config)) {
+      if (FindAuth(previous_config, proxy)) {
+        origins.push_back(url::Origin::Create(
+            GURL(proxy.contains("://") ? proxy : "http://" + proxy)));
+      }
+    }
+    if (!origins.empty()) {
       profile.ForEachLoadedStoragePartition(
           [&](content::StoragePartition* partition) {
             auto filter = network::mojom::ClearDataFilter::New();
             filter->type =
                 network::mojom::ClearDataFilter::Type::DELETE_MATCHES;
-            filter->origins.push_back(origin);
+            filter->origins = origins;
             partition->GetNetworkContext()->ClearHttpAuthCache(
                 base::Time(), base::Time::Max(), std::move(filter),
                 base::DoNothing());

@@ -32,6 +32,7 @@ struct Place {
 // Offsets are standard (not seasonal), so labels and ordering stay stable.
 std::vector<TimeZoneChoice> BuildTimeZoneChoices();
 std::string CanonicalTimeZone(std::string_view id);
+std::string SystemTimeZone();
 base::span<const Place> ProfileDialogPlaces();
 
 // Case-insensitive substring/token search, including compact offsets (+7) and

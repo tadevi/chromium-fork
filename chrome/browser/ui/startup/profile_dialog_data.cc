@@ -135,6 +135,14 @@ std::vector<TimeZoneChoice> BuildTimeZoneChoices() {
   return choices;
 }
 
+std::string SystemTimeZone() {
+  icu::UnicodeString id;
+  std::unique_ptr<icu::TimeZone> zone(icu::TimeZone::createDefault());
+  std::string result;
+  zone->getID(id).toUTF8String(result);
+  return CanonicalTimeZone(result);
+}
+
 base::span<const Place> ProfileDialogPlaces() {
   return kPlaces;
 }

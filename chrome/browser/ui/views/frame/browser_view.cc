@@ -397,7 +397,7 @@
 #include "chrome/browser/ui/views/frame/immersive_mode_overlay_views_mac.h"
 #include "components/remote_cocoa/app_shim/application_bridge.h"
 #include "components/remote_cocoa/browser/application_host.h"
-#include "content/public/browser/web_contents_foreground_rendering.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"
 #endif
 
 #if defined(USE_AURA)

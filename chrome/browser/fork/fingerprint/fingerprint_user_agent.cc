@@ -17,7 +17,7 @@
 #include "base/values.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"
 
 namespace fingerprint_settings {
 

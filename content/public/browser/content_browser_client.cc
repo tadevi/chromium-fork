@@ -13,7 +13,6 @@
 #include "base/command_line.h"
 #include "base/feature_list.h"
 #include "base/files/file_path.h"
-#include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/i18n/language_tag.h"
 #include "base/memory/safe_ref.h"
@@ -36,8 +35,8 @@
 #include "content/browser/webauth/default_authenticator_request_client_delegate.h"
 #include "content/public/browser/anchor_element_preconnect_delegate.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_main_parts.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browsing_data_remover.h"
 #include "content/public/browser/client_certificate_delegate.h"
 #include "content/public/browser/devtools_manager_delegate.h"
@@ -64,7 +63,6 @@
 #include "content/public/browser/webid/identity_request_dialog_controller.h"
 #include "content/public/browser/webid/native_idp_fetcher.h"
 #include "content/public/common/alternative_error_page_override_info.mojom.h"
-#include "content/public/common/content_client.h"
 #include "content/public/common/content_features.h"
 #include "content/public/common/url_constants.h"
 #include "content/public/common/url_utils.h"
@@ -120,54 +118,6 @@
 #endif
 
 namespace content {
-
-namespace {
-
-constexpr int kUserAgentOverrideProviderKey = 0;
-
-class UserAgentOverrideProviderData : public base::SupportsUserData::Data {
- public:
-  explicit UserAgentOverrideProviderData(
-      base::RepeatingCallback<std::optional<std::string>()> callback)
-      : callback(std::move(callback)) {}
-
-  const base::RepeatingCallback<std::optional<std::string>()> callback;
-};
-
-}  // namespace
-
-void SetBrowserContextUserAgentOverrideProvider(
-    BrowserContext* browser_context,
-    base::RepeatingCallback<std::optional<std::string>()> provider) {
-  browser_context->SetUserData(
-      &kUserAgentOverrideProviderKey,
-      std::make_unique<UserAgentOverrideProviderData>(std::move(provider)));
-}
-
-std::optional<std::string> GetBrowserContextUserAgentOverride(
-    BrowserContext* browser_context) {
-  if (!browser_context) {
-    return std::nullopt;
-  }
-  auto* data = static_cast<UserAgentOverrideProviderData*>(
-      browser_context->GetUserData(&kUserAgentOverrideProviderKey));
-  return data ? data->callback.Run() : std::nullopt;
-}
-
-std::string GetBrowserContextUserAgent(BrowserContext* browser_context) {
-  if (auto override = GetBrowserContextUserAgentOverride(browser_context)) {
-    return std::move(*override);
-  }
-  return GetContentClient()->browser()->GetUserAgent();
-}
-
-blink::UserAgentMetadata GetBrowserContextUserAgentMetadata(
-    BrowserContext* browser_context) {
-  if (GetBrowserContextUserAgentOverride(browser_context)) {
-    return blink::UserAgentMetadata();
-  }
-  return GetContentClient()->browser()->GetUserAgentMetadata();
-}
 
 std::unique_ptr<BrowserMainParts> ContentBrowserClient::CreateBrowserMainParts(
     bool /* is_integration_test */) {
@@ -1275,11 +1225,12 @@ void ContentBrowserClient::ConfigureNetworkContextParams(
     network::mojom::NetworkContextParams* network_context_params,
     cert_verifier::mojom::CertVerifierCreationParams*
         cert_verifier_creation_params) {
+  network_context_params->user_agent = GetUserAgent();
+  // FORK(fingerprint) begin
   if (auto override = GetBrowserContextUserAgentOverride(context)) {
     network_context_params->user_agent = std::move(*override);
-  } else {
-    network_context_params->user_agent = GetUserAgent();
   }
+  // FORK(fingerprint) end
   network_context_params->accept_language = "en-us,en";
 }
 

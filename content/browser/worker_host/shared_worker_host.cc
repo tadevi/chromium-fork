@@ -41,7 +41,7 @@
 #include "content/browser/worker_host/worker_util.h"
 #include "content/common/features.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/content_browser_client.h"

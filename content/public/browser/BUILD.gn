@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import("//build/config/ui.gni")
+import("//content/browser/fork/sources.gni")  # FORK
 import("//content/common/features.gni")
 import("//content/public/common/features.gni")
 import("//device/vr/buildflags/buildflags.gni")
@@ -74,7 +75,6 @@ source_set("browser_sources") {
     "browser_child_process_observer.cc",
     "browser_child_process_observer.h",
     "browser_context.h",
-    "browser_context_user_agent.h",
     "browser_main_parts.cc",
     "browser_main_parts.h",
     "browser_main_runner.h",
@@ -502,8 +502,6 @@ source_set("browser_sources") {
     "web_contents_capability_type.h",
     "web_contents_delegate.cc",
     "web_contents_delegate.h",
-    "web_contents_foreground_rendering.h",
-    "web_contents_geolocation.h",
     "web_contents_guard.cc",
     "web_contents_guard.h",
     "web_contents_media_capture_id.cc",
@@ -558,6 +556,7 @@ source_set("browser_sources") {
     "webui_config_map.h",
     "zoom_level_delegate.h",
   ]
+  sources += fork_content_public_browser_sources  # FORK
   configs += [
     "//build/config:precompiled_headers",
     "//content:content_implementation",

@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef CONTENT_PUBLIC_BROWSER_BROWSER_CONTEXT_USER_AGENT_H_
-#define CONTENT_PUBLIC_BROWSER_BROWSER_CONTEXT_USER_AGENT_H_
+#ifndef CONTENT_PUBLIC_BROWSER_FORK_BROWSER_CONTEXT_USER_AGENT_H_
+#define CONTENT_PUBLIC_BROWSER_FORK_BROWSER_CONTEXT_USER_AGENT_H_
 
 #include <optional>
 #include <string>
@@ -41,4 +41,4 @@ CONTENT_EXPORT blink::UserAgentMetadata GetBrowserContextUserAgentMetadata(
 
 }  // namespace content
 
-#endif  // CONTENT_PUBLIC_BROWSER_BROWSER_CONTEXT_USER_AGENT_H_
+#endif  // CONTENT_PUBLIC_BROWSER_FORK_BROWSER_CONTEXT_USER_AGENT_H_

@@ -13,7 +13,7 @@
 #include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/prefs/pref_service.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 using ProfileTest = testing::Test;

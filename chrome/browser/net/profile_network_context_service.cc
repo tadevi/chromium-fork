@@ -77,7 +77,7 @@
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/browser_context_user_agent.h"  // FORK(fingerprint)
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/network_service_instance.h"
 #include "content/public/browser/shared_cors_origin_access_list.h"

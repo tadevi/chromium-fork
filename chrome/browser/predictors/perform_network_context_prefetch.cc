@@ -21,7 +21,7 @@
 #include "components/language/core/browser/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/variations/net/variations_http_headers.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"
 #include "content/public/browser/global_request_id.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/base/isolation_info.h"

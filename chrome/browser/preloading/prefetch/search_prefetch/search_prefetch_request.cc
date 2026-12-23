@@ -42,7 +42,7 @@
 #include "components/omnibox/common/omnibox_features.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"
 #include "content/public/browser/client_hints.h"
 #include "content/public/browser/frame_accept_header.h"
 #include "content/public/browser/navigation_controller.h"

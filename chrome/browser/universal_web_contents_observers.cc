@@ -8,7 +8,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "components/performance_manager/embedder/performance_manager_registry.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/web_contents_geolocation.h"
+#include "content/public/browser/fork/web_contents_geolocation.h"
 #include "extensions/buildflags/buildflags.h"
 
 #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)

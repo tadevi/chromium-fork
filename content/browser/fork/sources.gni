@@ -1,0 +1,19 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Fork: implementations of the content/public/browser/fork APIs. They are
+# compiled into //content/browser, which adds them with one line marked FORK.
+fork_content_browser_sources = [
+  "//content/browser/fork/browser_context_user_agent.cc",
+  "//content/browser/fork/web_contents_foreground_rendering.cc",
+  "//content/browser/fork/web_contents_geolocation.cc",
+  "//content/browser/fork/web_contents_geolocation_internal.h",
+]
+
+# Fork: public headers, listed in //content/public/browser:browser_sources.
+fork_content_public_browser_sources = [
+  "//content/public/browser/fork/browser_context_user_agent.h",
+  "//content/public/browser/fork/web_contents_foreground_rendering.h",
+  "//content/public/browser/fork/web_contents_geolocation.h",
+]

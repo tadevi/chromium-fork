@@ -17,7 +17,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"
-#include "content/public/browser/web_contents_foreground_rendering.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"
 
 namespace motion_ipc {
 Profile* Service::FindProfile(const base::DictValue& p) {

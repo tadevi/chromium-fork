@@ -137,6 +137,7 @@
 #include "content/browser/web_contents/java_script_dialog_commit_deferring_condition.h"
 #include "content/browser/web_contents/slow_web_preference_cache.h"
 #include "content/browser/web_contents/web_contents_view.h"
+#include "content/browser/fork/web_contents_geolocation_internal.h"  // FORK(fingerprint)
 #include "content/browser/web_contents/web_contents_view_child_frame.h"
 #include "content/browser/webui/web_ui_controller_factory_registry.h"
 #include "content/browser/webui/web_ui_impl.h"
@@ -176,9 +177,8 @@
 #include "content/public/browser/ssl_status.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/user_browser_context.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"  // FORK(motion_ipc)
 #include "content/public/browser/web_contents_delegate.h"
-#include "content/public/browser/web_contents_geolocation.h"
-#include "content/public/browser/web_contents_foreground_rendering.h"
 #include "content/public/browser/web_contents_view_delegate.h"
 #include "content/public/browser/web_ui_controller.h"
 #include "content/public/browser/webid/federated_embedder_login_request.h"
@@ -197,8 +197,6 @@
 #include "net/http/http_util.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "partition_alloc/buildflags.h"
-#include "services/device/public/mojom/geolocation_context.mojom.h"
-#include "services/device/public/mojom/geoposition.mojom.h"
 #include "services/device/public/mojom/wake_lock.mojom.h"
 #include "services/network/public/cpp/features.h"
 #include "services/network/public/cpp/request_destination.h"
@@ -295,8 +293,6 @@
 namespace content {
 
 namespace {
-
-const int kForegroundRenderingKey = 0;
 
 // These values are persisted to logs. Entries should not be renumbered and
 // numeric values should never be reused.
@@ -4513,9 +4509,9 @@ void WebContentsImpl::Stop() {
 void WebContentsImpl::SetPageFrozen(bool frozen) {
   TRACE_EVENT1("content", "WebContentsImpl::SetPageFrozen", "frozen", frozen);
 
-  // The renderer treats an opted-in page as foreground even when its native
-  // view is hidden.
-  if (frozen && GetUserData(&kForegroundRenderingKey)) {
+  // FORK(motion_ipc): the renderer treats an opted-in page as foreground even
+  // when its native view is hidden.
+  if (frozen && IsWebContentsForegroundRenderingEnabled(*this)) {
     return;
   }
   // A visible page is never frozen.
@@ -5372,34 +5368,6 @@ void WebContentsImpl::FullscreenFrameSetUpdated() {
   }
 }
 
-bool IsWebContentsForegroundRenderingEnabled(const WebContents& contents) {
-  return contents.GetUserData(&kForegroundRenderingKey) != nullptr;
-}
-
-void SetWebContentsForegroundRendering(WebContents& contents, bool enabled) {
-  if (IsWebContentsForegroundRenderingEnabled(contents) == enabled) {
-    return;
-  }
-  if (enabled) {
-    contents.SetUserData(&kForegroundRenderingKey,
-                         std::make_unique<base::SupportsUserData::Data>());
-  } else {
-    contents.RemoveUserData(&kForegroundRenderingKey);
-  }
-  // Reapply renderer visibility without changing the native visibility or
-  // recording user activity. A visible page is already fully rendered.
-  switch (contents.GetVisibility()) {
-    case Visibility::VISIBLE:
-      break;
-    case Visibility::HIDDEN:
-      contents.WasHidden();
-      break;
-    case Visibility::OCCLUDED:
-      contents.WasOccluded();
-      break;
-  }
-}
-
 PageVisibilityState WebContentsImpl::CalculatePageVisibilityState(
     Visibility visibility) const {
   // Only hide the page if there are no entities capturing screenshots
@@ -5411,14 +5379,19 @@ PageVisibilityState WebContentsImpl::CalculatePageVisibilityState(
       XRRuntimeManagerImpl::GetImmersiveSessionWebContents() == this;
 #endif
 
+  // FORK(motion_ipc) begin
+  if (IsWebContentsForegroundRenderingEnabled(*this) &&
+      !primary_frame_tree_.root()->was_discarded()) {
+    return PageVisibilityState::kVisible;
+  }
+  // FORK(motion_ipc) end
+
   // If there are entities in Picture-in-Picture mode, don't activate the
   // "disable rendering" optimization, since it still needs to drive the video,
   // and possibly other elements on the page like canvas, to keep the picture in
   // picture window up to date.
   if (visibility == Visibility::VISIBLE || visible_capturer_count_ > 0 ||
-      web_contents_visible_in_vr ||
-      (GetUserData(&kForegroundRenderingKey) &&
-       !primary_frame_tree_.root()->was_discarded())) {
+      web_contents_visible_in_vr) {
     return PageVisibilityState::kVisible;
   } else if ((!did_first_set_visible_ && initially_hidden_but_painting_) ||
              hidden_capturer_count_ > 0 || has_picture_in_picture_video_ ||
@@ -6924,57 +6897,6 @@ void WebContentsImpl::UnrecoverableAccessibilityError() {
   unrecoverable_accessibility_error_ = true;
 }
 
-namespace {
-
-constexpr char kDefaultGeolocationKey[] = "default_geolocation";
-
-class DefaultGeolocation : public base::SupportsUserData::Data {
- public:
-  explicit DefaultGeolocation(std::optional<GeolocationCoordinates> coordinates)
-      : coordinates_(coordinates) {}
-
-  device::mojom::GeopositionResultPtr MakeResult() const {
-    if (!coordinates_) {
-      return device::mojom::GeopositionResult::NewError(
-          device::mojom::GeopositionError::New(
-              device::mojom::GeopositionErrorCode::kPositionUnavailable, "",
-              ""));
-    }
-    auto position = device::mojom::Geoposition::New();
-    position->latitude = coordinates_->latitude;
-    position->longitude = coordinates_->longitude;
-    position->accuracy = coordinates_->accuracy;
-    position->timestamp = base::Time::Now();
-    return device::mojom::GeopositionResult::NewPosition(std::move(position));
-  }
-
- private:
-  const std::optional<GeolocationCoordinates> coordinates_;
-};
-
-const DefaultGeolocation* GetDefaultGeolocation(WebContents& web_contents) {
-  return static_cast<const DefaultGeolocation*>(
-      web_contents.GetUserData(kDefaultGeolocationKey));
-}
-
-}  // namespace
-
-void SetDefaultGeolocation(WebContents& web_contents,
-                           std::optional<GeolocationCoordinates> coordinates) {
-  web_contents.SetUserData(kDefaultGeolocationKey,
-                           std::make_unique<DefaultGeolocation>(coordinates));
-}
-
-void RestoreDefaultGeolocation(WebContents& web_contents) {
-  auto* context =
-      static_cast<WebContentsImpl&>(web_contents).GetGeolocationContext();
-  if (const auto* location = GetDefaultGeolocation(web_contents)) {
-    context->SetOverride(location->MakeResult());
-  } else {
-    context->ClearOverride();
-  }
-}
-
 device::mojom::GeolocationContext* WebContentsImpl::GetGeolocationContext() {
   OPTIONAL_TRACE_EVENT0("content", "WebContentsImpl::GetGeolocationContext");
   if (delegate_) {
@@ -6988,9 +6910,7 @@ device::mojom::GeolocationContext* WebContentsImpl::GetGeolocationContext() {
   if (!geolocation_context_) {
     GetDeviceService().BindGeolocationContext(
         geolocation_context_.BindNewPipeAndPassReceiver());
-    if (const auto* location = GetDefaultGeolocation(*this)) {
-      geolocation_context_->SetOverride(location->MakeResult());
-    }
+    ApplyDefaultGeolocation(*this, geolocation_context_.get());  // FORK(fingerprint)
   }
   return geolocation_context_.get();
 }

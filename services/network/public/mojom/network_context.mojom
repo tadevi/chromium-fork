@@ -379,6 +379,7 @@ struct NetworkContextParams {
   // policy will fail.
   bool validate_referrer_policy_on_initial_request = true;
 
+  // FORK(fingerprint)
   // When set, block web-initiated URL requests from non-local origins to
   // localhost, .local names, and local IP literals before making a connection.
   // An exception with an empty host matches any local host at that port.

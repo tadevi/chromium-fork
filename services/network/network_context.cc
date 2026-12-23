@@ -3487,7 +3487,7 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
           params_->enable_referrers,
           params_->validate_referrer_policy_on_initial_request,
           std::move(params_->proxy_error_client), this,
-          std::move(params_->local_port_exceptions));
+          std::move(params_->local_port_exceptions));  // FORK(fingerprint)
   network_delegate_ = network_delegate.get();
   builder.set_network_delegate(std::move(network_delegate));
 

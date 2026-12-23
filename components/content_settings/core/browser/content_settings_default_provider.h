@@ -79,11 +79,9 @@ class DefaultProvider : public ObservableProvider {
   // Called on prefs change.
   void OnPreferenceChanged(const std::string& pref_name);
 
-  // Updates the non-persistent fingerprint geolocation default on the UI
-  // thread. Site exceptions and policy are resolved before this provider.
+  // FORK(fingerprint): updates the non-persistent fingerprint geolocation
+  // default on the UI thread.
   void UpdateFingerprintGeolocation();
-  const base::Value& GetEffectiveSetting(ContentSettingsType content_type) const
-      EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
   // Clean up the obsolete preferences from the user's profile.
   void DiscardOrMigrateObsoletePreferences();
@@ -104,14 +102,15 @@ class DefaultProvider : public ObservableProvider {
 
   // Copies of the pref data, so that we can read it on the IO thread.
   std::map<ContentSettingsType, base::Value> default_settings_;
-  base::Value fingerprint_geolocation_ GUARDED_BY(lock_);
+  base::Value fingerprint_geolocation_ GUARDED_BY(lock_);  // FORK(fingerprint)
 
   raw_ptr<PrefService> prefs_;
 
   // Whether this settings map is for an off-the-record session.
   const bool is_off_the_record_;
 
-  // Protects the cached defaults and fingerprint overlay.
+  // Used around accesses to the |default_settings_| object to guarantee
+  // thread safety.
   mutable base::Lock lock_;
 
   PrefChangeRegistrar pref_change_registrar_;

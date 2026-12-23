@@ -6,7 +6,7 @@
 #define SERVICES_NETWORK_NETWORK_SERVICE_NETWORK_DELEGATE_H_
 
 #include <optional>
-#include <vector>
+#include <vector>  // FORK(fingerprint)
 
 #include "base/component_export.h"
 #include "base/functional/callback.h"
@@ -14,7 +14,7 @@
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/completion_once_callback.h"
-#include "net/base/host_port_pair.h"
+#include "net/base/host_port_pair.h"  // FORK(fingerprint)
 #include "net/base/network_delegate_impl.h"
 #include "net/cookies/cookie_setting_override.h"
 #include "net/url_request/url_request.h"
@@ -38,6 +38,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkServiceNetworkDelegate
       bool validate_referrer_policy_on_initial_request,
       mojo::PendingRemote<mojom::ProxyErrorClient> proxy_error_client_remote,
       NetworkContext* network_context,
+      // FORK(fingerprint)
       std::optional<std::vector<net::HostPortPair>> local_port_exceptions =
           std::nullopt);
 
@@ -131,6 +132,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkServiceNetworkDelegate
   bool validate_referrer_policy_on_initial_request_;
   mojo::Remote<mojom::ProxyErrorClient> proxy_error_client_;
   raw_ptr<NetworkContext> network_context_;
+  // FORK(fingerprint)
   const std::optional<std::vector<net::HostPortPair>> local_port_exceptions_;
 
   base::RepeatingCallback<void(const net::URLRequest&)>

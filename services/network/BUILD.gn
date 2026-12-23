@@ -116,6 +116,8 @@ component("network_service") {
     "network_quality_estimator_manager.h",
     "network_service.cc",
     "network_service.h",
+    "fork/local_port_blocker.cc",  # FORK(fingerprint)
+    "fork/local_port_blocker.h",  # FORK(fingerprint)
     "network_service_network_delegate.cc",
     "network_service_network_delegate.h",
     "network_service_proxy_delegate.cc",

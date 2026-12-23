@@ -113,7 +113,7 @@
 
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/apps/app_shim/app_shim_manager_mac.h"
-#include "chrome/browser/ui/startup/fingerprint_profile_dialog.h"
+#include "chrome/browser/fork/profile_dialog/fingerprint_profile_dialog.h"
 #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
 #include "ui/base/base_window.h"
 #endif

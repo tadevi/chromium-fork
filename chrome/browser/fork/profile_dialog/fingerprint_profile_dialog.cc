@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "chrome/browser/ui/startup/fingerprint_profile_dialog.h"
+#include "chrome/browser/fork/profile_dialog/fingerprint_profile_dialog.h"
 
 #include <algorithm>
 #include <array>
@@ -35,9 +35,9 @@
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/profiles/profile_window.h"
 #include "chrome/browser/ui/profiles/profile_picker.h"
-#include "chrome/browser/ui/startup/profile_dialog_data.h"
-#include "chrome/browser/ui/startup/profile_dialog_proxy_location.h"
-#include "chrome/browser/ui/startup/profile_dialog_user_agents.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_data.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_proxy_location.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_user_agents.h"
 #include "chrome/common/pref_names.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"

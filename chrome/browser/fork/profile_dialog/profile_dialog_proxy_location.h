@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_PROXY_LOCATION_H_
-#define CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_PROXY_LOCATION_H_
+#ifndef CHROME_BROWSER_FORK_PROFILE_DIALOG_PROFILE_DIALOG_PROXY_LOCATION_H_
+#define CHROME_BROWSER_FORK_PROFILE_DIALOG_PROFILE_DIALOG_PROXY_LOCATION_H_
 
 #include <memory>
 #include <optional>
@@ -15,7 +15,7 @@
 #include "base/scoped_observation.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/profiles/profile_observer.h"
-#include "chrome/browser/ui/startup/profile_dialog_data.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_data.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "net/proxy_resolution/proxy_list.h"
@@ -66,4 +66,4 @@ class ProxyLocationRequest : public network::mojom::ProxyLookupClient,
 
 }  // namespace profile_dialog
 
-#endif  // CHROME_BROWSER_UI_STARTUP_PROFILE_DIALOG_PROXY_LOCATION_H_
+#endif  // CHROME_BROWSER_FORK_PROFILE_DIALOG_PROFILE_DIALOG_PROXY_LOCATION_H_

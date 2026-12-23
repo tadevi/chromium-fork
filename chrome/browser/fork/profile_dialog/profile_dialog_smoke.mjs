@@ -5,7 +5,7 @@
 // Local-only UI regression test. Uses out/ProfileDialog exclusively and a fresh
 // temporary profile. The fake authenticated CONNECT proxy never forwards to the
 // Internet: even https://ipinfo.io/json terminates at our loopback TLS fixture.
-// Run from src: node chrome/browser/ui/startup/profile_dialog_smoke.mjs
+// Run from src: node chrome/browser/fork/profile_dialog/profile_dialog_smoke.mjs
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';

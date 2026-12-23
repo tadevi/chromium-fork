@@ -10,7 +10,6 @@ import("//components/bidi_mapper/buildflags.gni")
 import("//components/signin/features.gni")
 import("//extensions/buildflags/buildflags.gni")
 import("//rlz/buildflags/buildflags.gni")
-import("//testing/test.gni")
 
 declare_args() {
   # Allow browser tests that startup with --gcpw-signin flag.
@@ -380,82 +379,6 @@ source_set("impl") {
 
   if (!is_android) {
     deps += [ "//chrome/browser/ui:browser_tab_strip_tracker" ]
-  }
-}
-
-if (is_mac) {
-  source_set("fingerprint_profile_dialog") {
-    sources = [
-      "fingerprint_profile_dialog.cc",
-      "fingerprint_profile_dialog.h",
-      "profile_dialog_proxy_location.cc",
-      "profile_dialog_proxy_location.h",
-    ]
-    deps = [
-      ":profile_dialog_data",
-      "//base",
-      "//chrome/browser:browser_process",
-      "//chrome/browser/content_settings:content_settings_factory",
-      "//chrome/browser/net",
-      "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
-      "//chrome/browser/profiles:profile",
-      "//chrome/browser/profiles:profile_manager",
-      "//chrome/browser/profiles:profile_util",
-      "//chrome/browser/ui/profiles",
-      "//chrome/common:constants",
-      "//components/content_settings/core/browser",
-      "//components/content_settings/core/common",
-      "//components/embedder_support:user_agent",
-      "//components/prefs",
-      "//components/proxy_config",
-      "//content/public/browser",
-      "//gpu/config",
-      "//mojo/public/cpp/bindings",
-      "//net",
-      "//services/network/public/cpp",
-      "//services/network/public/mojom",
-      "//ui/accessibility:ax_enums_mojo",
-      "//ui/base",
-      "//ui/base/ime",
-      "//ui/base/metadata",
-      "//ui/base/mojom:ui_base_types",
-      "//ui/color:color_headers",
-      "//ui/display",
-      "//ui/events",
-      "//ui/events:events_base",
-      "//ui/gfx",
-      "//ui/gfx:native_ui_types",
-      "//ui/gfx/geometry",
-      "//ui/views",
-      "//url",
-    ]
-  }
-
-  source_set("profile_dialog_data") {
-    sources = [
-      "profile_dialog_data.cc",
-      "profile_dialog_data.h",
-      "profile_dialog_places.inc",
-      "profile_dialog_user_agents.cc",
-      "profile_dialog_user_agents.h",
-    ]
-    deps = [
-      "//base",
-      "//chrome/common:version_header",
-      "//third_party/icu",
-    ]
-  }
-
-  test("profile_dialog_unittests") {
-    sources = [ "profile_dialog_data_unittest.cc" ]
-    deps = [
-      ":profile_dialog_data",
-      "//base",
-      "//base/test:run_all_unittests",
-      "//base/test:test_support",
-      "//chrome/common:version_header",
-      "//testing/gtest",
-    ]
   }
 }
 

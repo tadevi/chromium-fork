@@ -98,7 +98,7 @@
 #include "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiping_control.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
-#include "chrome/browser/ui/startup/fingerprint_profile_dialog.h"
+#include "chrome/browser/fork/profile_dialog/fingerprint_profile_dialog.h"
 #include "ui/base/base_window.h"
 #endif
 

@@ -56,10 +56,10 @@ IANA system `zone.tab`. Runtime never reads `/usr/share` or uses a network servi
 for place search. To update it deliberately:
 
 ```sh
-python3 -I chrome/browser/ui/startup/generate_profile_dialog_places.py \
+python3 -I chrome/browser/fork/profile_dialog/generate_profile_dialog_places.py \
   /usr/share/zoneinfo/zone.tab \
-  chrome/browser/ui/startup/profile_dialog_places.inc
-python3 -I chrome/browser/ui/startup/generate_profile_dialog_places_unittest.py
+  chrome/browser/fork/profile_dialog/profile_dialog_places.inc
+python3 -I chrome/browser/fork/profile_dialog/generate_profile_dialog_places_unittest.py
 ```
 
 ## User Agent
@@ -109,11 +109,11 @@ Check at least 80 GB free on `/System/Volumes/Data` before cloning/building.
 
 ```sh
 cp -cRp out/Prototype out/ProfileDialog  # Only if ProfileDialog does not exist.
-autoninja -C out/ProfileDialog chrome/browser/ui/startup:profile_dialog_unittests
+autoninja -C out/ProfileDialog chrome/browser/fork/profile_dialog:profile_dialog_unittests
 out/ProfileDialog/profile_dialog_unittests
 autoninja -C out/ProfileDialog \
-  chrome/browser/ui/startup:fingerprint_profile_dialog chrome
-node chrome/browser/ui/startup/profile_dialog_smoke.mjs
+  chrome/browser/fork/profile_dialog:fingerprint_profile_dialog chrome
+node chrome/browser/fork/profile_dialog/profile_dialog_smoke.mjs
 ```
 
 The UI smoke test uses a fresh temporary user-data directory, no real accounts,

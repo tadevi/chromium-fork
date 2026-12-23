@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "chrome/browser/ui/startup/profile_dialog_data.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_data.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,7 +25,7 @@ namespace profile_dialog {
 namespace {
 
 constexpr Place kPlaces[] = {
-#include "chrome/browser/ui/startup/profile_dialog_places.inc"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_places.inc"
 };
 
 std::u16string ToUTF16(const icu::UnicodeString& text) {

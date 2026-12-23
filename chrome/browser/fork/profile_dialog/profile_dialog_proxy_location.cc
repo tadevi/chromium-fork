@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "chrome/browser/ui/startup/profile_dialog_proxy_location.h"
+#include "chrome/browser/fork/profile_dialog/profile_dialog_proxy_location.h"
 
 #include <utility>
 

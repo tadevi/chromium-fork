@@ -4,7 +4,7 @@
 
 #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <memory>
 #include <utility>
 

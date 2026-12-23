@@ -35,6 +35,7 @@ import("//third_party/blink/renderer/core/events/build.gni")
 import("//third_party/blink/renderer/core/execution_context/build.gni")
 import("//third_party/blink/renderer/core/exported/build.gni")
 import("//third_party/blink/renderer/core/fetch/build.gni")
+import("//third_party/blink/renderer/core/fork/build.gni")  # FORK(fingerprint)
 import("//third_party/blink/renderer/core/fileapi/build.gni")
 import("//third_party/blink/renderer/core/fragment_directive/build.gni")
 import("//third_party/blink/renderer/core/frame/build.gni")
@@ -294,6 +295,7 @@ component("core") {
                          "",
                          "permissions_policy")
   sources += rebase_path(blink_core_sources_fetch, "", "fetch")
+  sources += rebase_path(blink_core_sources_fork, "", "fork")  # FORK(fingerprint)
   sources += rebase_path(blink_core_sources_fileapi, "", "fileapi")
   sources += rebase_path(blink_core_sources_fragment_directive,
                          "",

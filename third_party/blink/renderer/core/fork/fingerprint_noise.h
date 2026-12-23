@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef THIRD_PARTY_BLINK_RENDERER_CORE_EXECUTION_CONTEXT_FINGERPRINT_NOISE_H_
-#define THIRD_PARTY_BLINK_RENDERER_CORE_EXECUTION_CONTEXT_FINGERPRINT_NOISE_H_
+#ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FORK_FINGERPRINT_NOISE_H_
+#define THIRD_PARTY_BLINK_RENDERER_CORE_FORK_FINGERPRINT_NOISE_H_
 
 #include <stddef.h>
 #include <stdint.h>
@@ -62,4 +62,4 @@ CORE_EXPORT String SwitchValue(const char* name);
 }  // namespace fingerprint
 }  // namespace blink
 
-#endif  // THIRD_PARTY_BLINK_RENDERER_CORE_EXECUTION_CONTEXT_FINGERPRINT_NOISE_H_
+#endif  // THIRD_PARTY_BLINK_RENDERER_CORE_FORK_FINGERPRINT_NOISE_H_

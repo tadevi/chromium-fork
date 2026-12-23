@@ -4,13 +4,11 @@
 
 #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
-#include "base/command_line.h"
 #include "base/feature_list.h"
-#include "base/strings/string_number_conversions.h"
 #include "build/build_config.h"
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_navigator.h"  // FORK(fingerprint)
 #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
 #include "third_party/blink/renderer/core/probe/core_probes.h"
 #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
@@ -91,15 +89,10 @@ unsigned int NavigatorBase::hardwareConcurrency() const {
   unsigned int hardware_concurrency =
       NavigatorConcurrentHardware::hardwareConcurrency();
 
-  if (auto seed = fingerprint::Seed(GetExecutionContext(), "hardware")) {
-    constexpr unsigned int kCores[] = {4, 6, 8, 10, 12};
-    unsigned int chosen = 0;
-    hardware_concurrency =
-        base::StringToUint(base::CommandLine::ForCurrentProcess()
-                               ->GetSwitchValueASCII("fingerprint-cores"),
-                           &chosen)
-            ? chosen
-            : base::span(kCores)[fingerprint::Mix(*seed, 3) % 5];
+  // FORK(fingerprint)
+  if (auto cores =
+          fingerprint::HardwareConcurrencyOverride(GetExecutionContext())) {
+    hardware_concurrency = *cores;
   }
 
   probe::ApplyHardwareConcurrencyOverride(
@@ -107,18 +100,14 @@ unsigned int NavigatorBase::hardwareConcurrency() const {
   return hardware_concurrency;
 }
 
+// FORK(fingerprint) begin
 float NavigatorBase::deviceMemory() const {
-  if (auto seed = fingerprint::Seed(GetExecutionContext(), "hardware")) {
-    unsigned int chosen = 0;
-    if (base::StringToUint(base::CommandLine::ForCurrentProcess()
-                               ->GetSwitchValueASCII("fingerprint-memory"),
-                           &chosen)) {
-      return chosen;
-    }
-    return fingerprint::Mix(*seed, 4) % 2 ? 16.0f : 8.0f;
+  if (auto memory = fingerprint::DeviceMemoryOverride(GetExecutionContext())) {
+    return *memory;
   }
   return NavigatorDeviceMemory::deviceMemory();
 }
+// FORK(fingerprint) end
 
 ExecutionContext* NavigatorBase::GetUAExecutionContext() const {
   return GetExecutionContext();

@@ -9,8 +9,6 @@ blink_core_sources_execution_context = [
   "agent_cluster_key.h",
   "execution_context.cc",
   "execution_context.h",
-  "fingerprint_noise.cc",
-  "fingerprint_noise.h",
   "execution_context_lifecycle_observer.cc",
   "execution_context_lifecycle_observer.h",
   "execution_context_lifecycle_state_observer.cc",

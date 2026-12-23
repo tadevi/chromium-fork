@@ -25,7 +25,7 @@
 
 #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <limits>
 #include <optional>
 

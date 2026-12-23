@@ -17,9 +17,9 @@
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_screen.h"  // FORK(fingerprint)
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame_view.h"
-#include "third_party/blink/renderer/core/frame/screen.h"
 #include "third_party/blink/renderer/core/frame/settings.h"
 #include "third_party/blink/renderer/core/layout/adjust_for_absolute_zoom.h"
 #include "third_party/blink/renderer/core/layout/layout_view.h"
@@ -167,7 +167,8 @@ double MediaValues::CalculateDynamicViewportHeight(LocalFrame* frame) {
 
 int MediaValues::CalculateDeviceWidth(LocalFrame* frame) {
   DCHECK(frame && frame->View() && frame->GetSettings() && frame->GetPage());
-  if (int width = Screen::ProfileSizeOverride(*frame).width()) {
+  // FORK(fingerprint)
+  if (int width = fingerprint::ProfileScreenSize(*frame).width()) {
     return width;
   }
   const display::ScreenInfo& screen_info =
@@ -182,7 +183,8 @@ int MediaValues::CalculateDeviceWidth(LocalFrame* frame) {
 
 int MediaValues::CalculateDeviceHeight(LocalFrame* frame) {
   DCHECK(frame && frame->View() && frame->GetSettings() && frame->GetPage());
-  if (int height = Screen::ProfileSizeOverride(*frame).height()) {
+  // FORK(fingerprint)
+  if (int height = fingerprint::ProfileScreenSize(*frame).height()) {
     return height;
   }
   const display::ScreenInfo& screen_info =

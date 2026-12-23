@@ -55,7 +55,7 @@ class CORE_EXPORT NavigatorBase : public ScriptWrappable,
   void Trace(Visitor* visitor) const override;
 
   unsigned int hardwareConcurrency() const override;
-  float deviceMemory() const;
+  float deviceMemory() const;  // FORK(fingerprint)
 
  protected:
   ExecutionContext* GetUAExecutionContext() const override;

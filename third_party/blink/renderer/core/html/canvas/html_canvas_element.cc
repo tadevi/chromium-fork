@@ -27,7 +27,7 @@
 
 #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <math.h>
 
 #include <limits>

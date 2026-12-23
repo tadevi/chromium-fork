@@ -4,7 +4,7 @@
 
 #include "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <stdint.h>
 
 #include <cinttypes>

@@ -26,7 +26,7 @@
 
 #include "third_party/blink/renderer/core/dom/element.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <algorithm>
 #include <bitset>
 #include <limits>

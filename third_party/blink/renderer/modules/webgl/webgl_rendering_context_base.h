@@ -1955,8 +1955,6 @@ class MODULES_EXPORT WebGLRenderingContextBase
   gfx::Rect GetImageDataSize(ImageData*);
 
   // Helper implementing readPixels for WebGL 1.0 and 2.0.
-  String UnmaskedVendor();
-  String UnmaskedRenderer();
   void ReadPixelsHelper(GLint x,
                         GLint y,
                         GLsizei width,

@@ -26,7 +26,7 @@
 #include "third_party/blink/renderer/modules/speech/speech_synthesis.h"
 
 #include "base/hash/hash.h"
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
 #include <tuple>
 
 #include "build/build_config.h"

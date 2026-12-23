@@ -25,7 +25,6 @@
 
 #include "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h"
 
-#include "third_party/blink/renderer/core/execution_context/fingerprint_noise.h"
 #include <inttypes.h>
 
 #include <memory>
@@ -77,6 +76,8 @@
 #include "third_party/blink/renderer/bindings/modules/v8/v8_webgl_copy_element_image_config.h"
 #include "third_party/blink/renderer/bindings/modules/v8/webgl_any.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
+#include "third_party/blink/renderer/core/fork/fingerprint_webgl.h"  // FORK(fingerprint)
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame_client.h"
@@ -4156,38 +4157,6 @@ void WebGLRenderingContextBase::RecordANGLEImplementation() {
                                 context_type_ == Platform::kWebGL2ContextType));
 }
 
-String WebGLRenderingContextBase::UnmaskedVendor() {
-  const String real(ContextGL()->GetString(GL_VENDOR));
-  if (!fingerprint::Seed(Host()->GetTopExecutionContext(), "webgl-metadata")) {
-    return real;
-  }
-  const String custom = fingerprint::SwitchValue("fingerprint-webgl-vendor");
-  return custom.IsNull() ? real : custom;
-}
-
-String WebGLRenderingContextBase::UnmaskedRenderer() {
-  const String real(ContextGL()->GetString(GL_RENDERER));
-  auto seed =
-      fingerprint::Seed(Host()->GetTopExecutionContext(), "webgl-metadata");
-  if (!seed) {
-    return real;
-  }
-  const String custom = fingerprint::SwitchValue("fingerprint-webgl-renderer");
-  if (!custom.IsNull()) {
-    return custom;
-  }
-#if BUILDFLAG(IS_MAC)
-  // Only claim other Apple silicon, which matches what the GPU can really do.
-  constexpr const char* kChips[] = {"M1", "M2", "M3", "M4", "M4 Pro", "M5"};
-  if (real.contains("Apple M")) {
-    return StrCat({"ANGLE (Apple, ANGLE Metal Renderer: Apple ",
-                   base::span(kChips)[fingerprint::Mix(*seed, 5) % 6],
-                   ", Unspecified Version)"});
-  }
-#endif
-  return real;
-}
-
 ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
                                                     GLenum pname) {
   if (isContextLost())
@@ -4401,7 +4370,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        return WebGLAny(script_state, UnmaskedRenderer());
+        // FORK(fingerprint)
+        return WebGLAny(script_state,
+                        fingerprint::WebGLRenderer(
+                            Host()->GetTopExecutionContext(),
+                            String(ContextGL()->GetString(GL_RENDERER))));
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",
@@ -4409,7 +4382,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        return WebGLAny(script_state, UnmaskedVendor());
+        // FORK(fingerprint)
+        return WebGLAny(script_state,
+                        fingerprint::WebGLVendor(
+                            Host()->GetTopExecutionContext(),
+                            String(ContextGL()->GetString(GL_VENDOR))));
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",
@@ -5552,6 +5529,7 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
   }
 
+  // FORK(fingerprint) begin
   if (auto seed = fingerprint::Seed(Host()->GetTopExecutionContext(),
                                     "webgl-image");
       seed && format == GL_RGBA && type == GL_UNSIGNED_BYTE && width > 0 &&
@@ -5562,6 +5540,7 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
     fingerprint::NoisePixels(*seed, bytes, x, y, width, height,
                              static_cast<size_t>(width) * 4);
   }
+  // FORK(fingerprint) end
 }
 
 void WebGLRenderingContextBase::RenderbufferStorageImpl(

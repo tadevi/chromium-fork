@@ -36,7 +36,6 @@
 #include "third_party/blink/renderer/platform/supplementable.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
 #include "ui/gfx/geometry/rect.h"
-#include "ui/gfx/geometry/size.h"
 
 namespace display {
 struct ScreenInfo;
@@ -45,7 +44,6 @@ struct ScreenInfo;
 namespace blink {
 
 class LocalDOMWindow;
-class LocalFrame;
 
 class CORE_EXPORT Screen : public EventTarget,
                            public ExecutionContextClient,
@@ -58,10 +56,6 @@ class CORE_EXPORT Screen : public EventTarget,
   static bool AreWebExposedScreenPropertiesEqual(
       const display::ScreenInfo& prev,
       const display::ScreenInfo& current);
-
-  // The profile's web-exposed screen size in CSS pixels. A zero component
-  // means that axis keeps its usual behavior.
-  static gfx::Size ProfileSizeOverride(LocalFrame& frame);
 
   int height() const;
   int width() const;

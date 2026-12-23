@@ -47,6 +47,7 @@
 #include "net/disk_cache/buildflags.h"
 #include "net/dns/host_resolver.h"
 #include "net/dns/public/dns_config_overrides.h"
+#include "net/fork/socks5_logins.h"  // FORK(proxy)
 #include "net/http/http_auth_preferences.h"
 #include "net/http/http_cache.h"
 #include "net/http/http_request_headers.h"
@@ -611,6 +612,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
       const net::NetworkAnonymizationKey& network_anonymization_key,
       const net::AuthCredentials& credentials,
       AddAuthCacheEntryCallback callback) override;
+  void ForkSetSocks5Logins(  // FORK(proxy)
+      const base::flat_map<std::string, net::AuthCredentials>& logins)
+      override;
   void SetCorsNonWildcardRequestHeadersSupport(bool value) override;
 
 #if BUILDFLAG(IS_CHROMEOS)
@@ -1141,6 +1145,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
   URLRequestContextOwner url_request_context_owner_;
 
   raw_ptr<net::URLRequestContext> url_request_context_;
+
+  // FORK(proxy): SOCKS5 proxy logins, shared with the HTTP sessions.
+  const scoped_refptr<net::fork::Socks5Logins> fork_socks5_logins_ =
+      base::MakeRefCounted<net::fork::Socks5Logins>();
 
 #if BUILDFLAG(ENABLE_REPORTING)
   bool is_observing_reporting_service_;

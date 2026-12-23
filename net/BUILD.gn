@@ -11,6 +11,7 @@ import("//build/rust/crubit/assert_no_deps_on_rust_api_from_cpp.gni")
 import("//build/rust/rust_static_library.gni")
 import("//crypto/features.gni")
 import("//net/features.gni")
+import("//net/fork/sources.gni")  # FORK(proxy)
 import("//testing/libfuzzer/fuzzer_test.gni")
 import("//testing/test.gni")
 import("//third_party/icu/config.gni")
@@ -1379,6 +1380,7 @@ component("net") {
     "url_request/websocket_handshake_userdata_key.cc",
     "url_request/websocket_handshake_userdata_key.h",
   ]
+  sources += fork_net_sources  # FORK(proxy)
 
   if (is_posix || is_fuchsia) {
     sources += [ "base/net_errors_posix.cc" ]
@@ -3465,6 +3467,7 @@ target(_test_target_type, "net_unittests") {
     "url_request/url_request_quic_unittest.cc",
     "url_request/url_request_unittest.cc",
   ]
+  sources += fork_net_unittest_sources  # FORK(proxy)
 
   if (is_android) {
     sources += [

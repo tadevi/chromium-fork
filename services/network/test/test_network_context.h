@@ -380,6 +380,9 @@ class TestNetworkContext : public mojom::NetworkContext {
       const net::NetworkAnonymizationKey& network_anonymization_key,
       const net::AuthCredentials& credentials,
       AddAuthCacheEntryCallback callback) override {}
+  void ForkSetSocks5Logins(  // FORK(proxy)
+      const base::flat_map<std::string, net::AuthCredentials>& logins)
+      override {}
   void SetCorsNonWildcardRequestHeadersSupport(bool value) override {}
 #if BUILDFLAG(IS_CHROMEOS)
   void LookupProxyAuthCredentials(

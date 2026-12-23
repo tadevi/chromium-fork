@@ -386,6 +386,11 @@ struct NetworkContextParams {
   // Exceptions do not override any other network checks.
   array<HostPortPair>? local_port_exceptions;
 
+  // FORK(proxy)
+  // Username/password logins for SOCKS5 proxies, keyed by the proxy's
+  // host:port as net::HostPortPair::ToString() spells it.
+  map<string, AuthCredentials> fork_socks5_logins;
+
   // Handles PAC script execution. If not populated, will attempt to use
   // platform implementation to execute PAC scripts, if available (Only
   // available on Windows and Mac).
@@ -1959,6 +1964,11 @@ interface NetworkContext {
   AddAuthCacheEntry(AuthChallengeInfo challenge,
                     NetworkAnonymizationKey network_anonymization_key,
                     AuthCredentials credentials) => ();
+
+  // FORK(proxy)
+  // Replaces the SOCKS5 proxy logins set by
+  // NetworkContextParams.fork_socks5_logins. New connections use them at once.
+  ForkSetSocks5Logins(map<string, AuthCredentials> logins);
 
   // Sets whether
   // https://fetch.spec.whatwg.org/#cors-non-wildcard-request-header-name is

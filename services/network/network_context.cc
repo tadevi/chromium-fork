@@ -3325,6 +3325,13 @@ void NetworkContext::AddAuthCacheEntry(
   std::move(callback).Run();
 }
 
+// FORK(proxy) begin
+void NetworkContext::ForkSetSocks5Logins(
+    const base::flat_map<std::string, net::AuthCredentials>& logins) {
+  fork_socks5_logins_->Set(logins);
+}
+// FORK(proxy) end
+
 void NetworkContext::SetCorsNonWildcardRequestHeadersSupport(bool value) {
   if (!base::FeatureList::IsEnabled(
           features::kCorsNonWildcardRequestHeadersSupport)) {
@@ -3773,6 +3780,10 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
 
   session_params.key_auth_cache_server_entries_by_network_anonymization_key =
       params_->split_auth_cache_by_network_anonymization_key;
+  // FORK(proxy) begin
+  fork_socks5_logins_->Set(params_->fork_socks5_logins);
+  session_params.fork_socks5_logins = fork_socks5_logins_;
+  // FORK(proxy) end
 
   builder.set_http_network_session_params(session_params);
   builder.set_quic_context(std::move(quic_context));

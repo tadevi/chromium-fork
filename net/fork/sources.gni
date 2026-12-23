@@ -1,0 +1,14 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Fork: SOCKS5 proxy logins. Compiled into //net, which adds these lists with
+# lines marked FORK.
+fork_net_sources = [
+  "//net/fork/socks5_login_socket.cc",
+  "//net/fork/socks5_login_socket.h",
+  "//net/fork/socks5_logins.cc",
+  "//net/fork/socks5_logins.h",
+]
+
+fork_net_unittest_sources = [ "//net/fork/socks5_login_socket_unittest.cc" ]

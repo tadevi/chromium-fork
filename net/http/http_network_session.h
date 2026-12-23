@@ -25,6 +25,7 @@
 #include "build/buildflag.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/net_export.h"
+#include "net/fork/socks5_logins.h"  // FORK(proxy)
 #include "net/http/http_auth_cache.h"
 #include "net/http/http_stream_factory.h"
 #include "net/net_buildflags.h"
@@ -163,6 +164,10 @@ struct NET_EXPORT HttpNetworkSessionParams {
 
   // Whether to use the ALPN information in the DNS HTTPS record.
   bool use_dns_https_svcb_alpn = true;
+
+  // FORK(proxy): SOCKS5 proxy logins of the network context. Copies of these
+  // params, such as those of isolated sessions, share them.
+  scoped_refptr<fork::Socks5Logins> fork_socks5_logins;
 };
 
 // Structure with pointers to the dependencies of the HttpNetworkSession.

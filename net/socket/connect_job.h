@@ -25,6 +25,7 @@
 #include "net/dns/public/host_resolver_results.h"
 #include "net/dns/public/resolution_details.h"
 #include "net/dns/public/resolve_error_info.h"
+#include "net/fork/socks5_logins.h"  // FORK(proxy)
 #include "net/http/http_server_properties.h"
 #include "net/log/net_log_with_source.h"
 #include "net/socket/connection_attempts.h"
@@ -113,6 +114,8 @@ struct NET_EXPORT_PRIVATE CommonConnectJobParams {
   raw_ptr<const SSLConfig::ApplicationSettings> application_settings;
   raw_ptr<const bool> ignore_certificate_errors;
   raw_ptr<const bool> enable_early_data;
+  // FORK(proxy): SOCKS5 proxy logins, or null.
+  scoped_refptr<const fork::Socks5Logins> fork_socks5_logins;
 };
 
 // When a host resolution completes, OnHostResolutionCallback() is invoked. If

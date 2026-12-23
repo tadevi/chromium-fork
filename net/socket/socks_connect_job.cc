@@ -11,6 +11,7 @@
 #include "base/functional/bind.h"
 #include "net/base/net_errors.h"
 #include "net/base/port_util.h"
+#include "net/fork/socks5_login_socket.h"  // FORK(proxy)
 #include "net/log/net_log_source_type.h"
 #include "net/log/net_log_with_source.h"
 #include "net/socket/client_socket_factory.h"
@@ -187,8 +188,10 @@ int SOCKSConnectJob::DoSOCKSConnect() {
   // Add a SOCKS connection on top of the tcp socket.
   if (socks_params_->is_socks_v5()) {
     socket_ = std::make_unique<SOCKS5ClientSocket>(
-        transport_connect_job_->PassSocket(), socks_params_->destination(),
-        socks_params_->traffic_annotation());
+        // FORK(proxy): log in to SOCKS5 proxies that have a username.
+        fork::WithSocks5Login(transport_connect_job_->PassSocket(),
+                              *socks_params_, *common_connect_job_params()),
+        socks_params_->destination(), socks_params_->traffic_annotation());
   } else {
     auto socks_socket = std::make_unique<SOCKSClientSocket>(
         transport_connect_job_->PassSocket(), socks_params_->destination(),

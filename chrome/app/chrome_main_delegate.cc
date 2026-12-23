@@ -94,8 +94,8 @@
 #include "ui/base/ui_base_switches.h"
 #include "ui/webui/buildflags.h"
 #if BUILDFLAG(IS_MAC) && !defined(BUILDING_CHROME_RENDERER)
-#include "chrome/browser/ui/startup/motion_browser_view_spike.h"
-#include "chrome/browser/ui/startup/motion_ipc.h"
+#include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc.h"
 #endif
 
 #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || \

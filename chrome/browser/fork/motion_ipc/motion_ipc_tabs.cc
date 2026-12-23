@@ -1,6 +1,6 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
@@ -13,7 +13,7 @@
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/startup/motion_ipc_input.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_input.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"

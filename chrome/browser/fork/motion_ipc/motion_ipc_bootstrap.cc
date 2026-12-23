@@ -1,6 +1,6 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -11,8 +11,8 @@
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap_config.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap_config.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
 #include "url/gurl.h"

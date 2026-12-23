@@ -29,8 +29,8 @@
 #include "chrome/browser/extensions/api/messaging/native_process_launcher.h"
 #include "chrome/browser/profiles/profile.h"
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
 #endif
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_task_traits.h"

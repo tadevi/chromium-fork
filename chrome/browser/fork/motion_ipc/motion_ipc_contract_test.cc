@@ -16,8 +16,8 @@
 #include "base/run_loop.h"
 #include "base/test/bind.h"
 #include "base/task/single_thread_task_executor.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap_config.h"
-#include "chrome/browser/ui/startup/motion_ipc_transport.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap_config.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_transport.h"
 
 namespace motion_ipc {
 namespace {

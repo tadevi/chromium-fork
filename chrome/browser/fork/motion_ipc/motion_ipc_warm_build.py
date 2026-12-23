@@ -17,7 +17,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / 'out/MotionBrowserView'
 NINJA = ROOT / 'third_party/ninja/ninja'
-STARTUP = 'chrome/browser/ui/startup/'
+STARTUP = 'chrome/browser/fork/motion_ipc/'
 NEW = ['motion_ipc_' + name for name in
        ('bootstrap', 'capture', 'extension_bundle', 'extension_command', 'extension_provision',
         'hidden_policy', 'input', 'keyboard', 'service', 'tabs', 'transport')]

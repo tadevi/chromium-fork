@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef CHROME_BROWSER_UI_STARTUP_MOTION_BROWSER_VIEW_SPIKE_H_
-#define CHROME_BROWSER_UI_STARTUP_MOTION_BROWSER_VIEW_SPIKE_H_
+#ifndef CHROME_BROWSER_FORK_MOTION_IPC_MOTION_BROWSER_VIEW_SPIKE_H_
+#define CHROME_BROWSER_FORK_MOTION_IPC_MOTION_BROWSER_VIEW_SPIKE_H_
 
 #include "base/command_line.h"
 #include "build/build_config.h"
@@ -24,4 +24,4 @@ inline bool Enabled() {
 
 }  // namespace motion_browser_view_spike
 
-#endif  // CHROME_BROWSER_UI_STARTUP_MOTION_BROWSER_VIEW_SPIKE_H_
+#endif  // CHROME_BROWSER_FORK_MOTION_IPC_MOTION_BROWSER_VIEW_SPIKE_H_

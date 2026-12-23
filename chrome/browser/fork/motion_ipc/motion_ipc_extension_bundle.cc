@@ -1,6 +1,6 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_extension_bundle.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.h"
 #include <sys/stat.h>
 #include <set>
 #include "base/base64.h"
@@ -8,7 +8,7 @@
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/version.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
 #include "components/crx_file/id_util.h"
 
 namespace motion_ipc {

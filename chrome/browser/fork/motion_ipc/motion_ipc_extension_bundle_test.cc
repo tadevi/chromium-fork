@@ -8,7 +8,7 @@
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
-#include "chrome/browser/ui/startup/motion_ipc_extension_bundle.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.h"
 
 namespace motion_ipc {
 namespace {

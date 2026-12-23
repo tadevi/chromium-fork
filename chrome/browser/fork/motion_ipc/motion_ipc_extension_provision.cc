@@ -1,13 +1,13 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_extension_provision.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_provision.h"
 #include "base/functional/bind.h"
 #include "base/one_shot_event.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/extensions/extension_util.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "extensions/browser/extension_registrar.h"

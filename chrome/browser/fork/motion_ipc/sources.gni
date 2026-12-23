@@ -1,0 +1,31 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Fork: MotionScript native IPC. These sources are compiled into
+# //chrome/browser on macOS, because they use browser internals that the core
+# target owns. chrome/browser/BUILD.gn adds them with one line marked
+# FORK(motion_ipc).
+fork_motion_ipc_mac_sources = [
+  "//chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_capture.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_extension_command.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_extension_provision.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_hidden_policy.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_input.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_keyboard.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_service.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_tabs.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_transport.cc",
+  "//chrome/browser/fork/motion_ipc/motion_ipc.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_bootstrap_config.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_capture.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_extension_provision.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_hidden_policy.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_input.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_service.h",
+  "//chrome/browser/fork/motion_ipc/motion_ipc_transport.h",
+]

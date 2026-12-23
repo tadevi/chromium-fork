@@ -1,9 +1,9 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
 #include "base/functional/bind.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
-#include "chrome/browser/ui/startup/motion_ipc_extension_provision.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_provision.h"
 namespace motion_ipc {
 void Service::ProvisionCommand(int id, const base::DictValue& p) {
   const auto* directory = p.FindString("profileDirectory");

@@ -1,7 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#ifndef CHROME_BROWSER_UI_STARTUP_MOTION_IPC_HIDDEN_POLICY_H_
-#define CHROME_BROWSER_UI_STARTUP_MOTION_IPC_HIDDEN_POLICY_H_
+#ifndef CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_HIDDEN_POLICY_H_
+#define CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_HIDDEN_POLICY_H_
 #include "base/command_line.h"
 #include "build/build_config.h"
 #include "content/public/browser/javascript_dialog_manager.h"

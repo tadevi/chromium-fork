@@ -1,11 +1,11 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_capture.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_capture.h"
 #include "base/base64.h"
 #include "base/functional/bind.h"
 #include "base/memory/read_only_shared_memory_region.h"
 #include "base/task/thread_pool.h"
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "media/base/video_frame.h"
 #include "media/capture/mojom/video_capture_buffer.mojom.h"

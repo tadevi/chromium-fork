@@ -1,13 +1,13 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#ifndef CHROME_BROWSER_UI_STARTUP_MOTION_IPC_EXTENSION_PROVISION_H_
-#define CHROME_BROWSER_UI_STARTUP_MOTION_IPC_EXTENSION_PROVISION_H_
+#ifndef CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_EXTENSION_PROVISION_H_
+#define CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_EXTENSION_PROVISION_H_
 #include <string>
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/profiles/profile_observer.h"
-#include "chrome/browser/ui/startup/motion_ipc_extension_bundle.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
 namespace extensions { class UnpackedInstaller; }

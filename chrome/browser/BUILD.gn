@@ -13,6 +13,7 @@ import("//build/config/python.gni")
 import("//build/config/ui.gni")
 import("//chrome/browser/buildflags.gni")
 import("//chrome/browser/downgrade/buildflags.gni")
+import("//chrome/browser/fork/motion_ipc/sources.gni")  # FORK(motion_ipc)
 import("//chrome/browser/ttc/core/buildflags.gni")
 import("//chrome/common/features.gni")
 import("//chrome/common/request_header_integrity/buildflags.gni")
@@ -1838,27 +1839,6 @@ source_set("core") {
       "browser_process_platform_part_mac.mm",
       "chrome_browser_application_mac.mm",
       "chrome_browser_main_mac.mm",
-      "ui/startup/motion_ipc.h",
-      "ui/startup/motion_ipc_bootstrap.h",
-      "ui/startup/motion_ipc_bootstrap_config.h",
-      "ui/startup/motion_ipc_capture.h",
-      "ui/startup/motion_ipc_extension_bundle.h",
-      "ui/startup/motion_ipc_extension_provision.h",
-      "ui/startup/motion_ipc_hidden_policy.h",
-      "ui/startup/motion_ipc_input.h",
-      "ui/startup/motion_ipc_service.h",
-      "ui/startup/motion_ipc_transport.h",
-      "ui/startup/motion_ipc_bootstrap.cc",
-      "ui/startup/motion_ipc_capture.cc",
-      "ui/startup/motion_ipc_extension_bundle.cc",
-      "ui/startup/motion_ipc_extension_command.cc",
-      "ui/startup/motion_ipc_extension_provision.cc",
-      "ui/startup/motion_ipc_hidden_policy.cc",
-      "ui/startup/motion_ipc_input.cc",
-      "ui/startup/motion_ipc_keyboard.cc",
-      "ui/startup/motion_ipc_service.cc",
-      "ui/startup/motion_ipc_tabs.cc",
-      "ui/startup/motion_ipc_transport.cc",
       "file_select_helper_mac.mm",
       "fullscreen_mac.mm",
       "global_keyboard_shortcuts_mac.mm",
@@ -1870,6 +1850,7 @@ source_set("core") {
       "shutdown_watchdog_mac.cc",
       "shutdown_watchdog_mac.h",
     ]
+    sources += fork_motion_ipc_mac_sources  # FORK(motion_ipc)
 
     deps += [
       ":app_controller_mac",

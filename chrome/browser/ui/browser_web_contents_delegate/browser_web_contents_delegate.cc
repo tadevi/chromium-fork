@@ -20,7 +20,7 @@
 #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
 #include "chrome/browser/devtools/devtools_window.h"
 #include "chrome/browser/file_select_helper.h"
-#include "chrome/browser/ui/startup/motion_ipc_hidden_policy.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_hidden_policy.h"
 #include "content/public/browser/file_select_listener.h"
 #include "chrome/browser/headless/headless_mode_util.h"
 #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"

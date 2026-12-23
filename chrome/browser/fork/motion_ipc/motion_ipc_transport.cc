@@ -1,6 +1,6 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_transport.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_transport.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>

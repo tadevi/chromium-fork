@@ -1,7 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#ifndef CHROME_BROWSER_UI_STARTUP_MOTION_IPC_BOOTSTRAP_CONFIG_H_
-#define CHROME_BROWSER_UI_STARTUP_MOTION_IPC_BOOTSTRAP_CONFIG_H_
+#ifndef CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_BOOTSTRAP_CONFIG_H_
+#define CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_BOOTSTRAP_CONFIG_H_
 #include <optional>
 #include "base/values.h"
 #include "url/gurl.h"

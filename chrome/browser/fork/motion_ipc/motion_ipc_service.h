@@ -1,14 +1,14 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#ifndef CHROME_BROWSER_UI_STARTUP_MOTION_IPC_SERVICE_H_
-#define CHROME_BROWSER_UI_STARTUP_MOTION_IPC_SERVICE_H_
+#ifndef CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_SERVICE_H_
+#define CHROME_BROWSER_FORK_MOTION_IPC_MOTION_IPC_SERVICE_H_
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
-#include "chrome/browser/ui/startup/motion_ipc_extension_bundle.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_bundle.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/api/messaging/native_message_host.h"
 

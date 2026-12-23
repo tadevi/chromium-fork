@@ -1,6 +1,6 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-#include "chrome/browser/ui/startup/motion_ipc_service.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <cstdlib>
@@ -10,12 +10,12 @@
 #include "base/no_destructor.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
-#include "chrome/browser/ui/startup/motion_ipc.h"
-#include "chrome/browser/ui/startup/motion_ipc_bootstrap.h"
-#include "chrome/browser/ui/startup/motion_ipc_capture.h"
-#include "chrome/browser/ui/startup/motion_ipc_input.h"
-#include "chrome/browser/ui/startup/motion_ipc_transport.h"
-#include "chrome/browser/ui/startup/motion_ipc_extension_provision.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_capture.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_input.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_transport.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_extension_provision.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 

@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "base/command_line.h"
+#include "base/command_line.h"  // FORK(fingerprint)
 #include "base/containers/to_vector.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/time/time.h"
@@ -941,6 +941,7 @@ String LocalFrameClientImpl::UserAgent() {
 }
 
 std::optional<UserAgentMetadata> LocalFrameClientImpl::UserAgentMetadata() {
+  // FORK(fingerprint)
   std::optional<blink::UserAgentMetadata> user_agent_metadata;
   if (web_frame_->Client() &&
       !web_frame_->Client()->UserAgentOverride().IsEmpty()) {

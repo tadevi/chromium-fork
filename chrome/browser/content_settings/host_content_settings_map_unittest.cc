@@ -24,13 +24,13 @@
 #include "base/test/scoped_feature_list.h"
 #include "base/test/simple_test_clock.h"
 #include "base/time/time.h"
-#include "base/values.h"
+#include "base/values.h"  // FORK(fingerprint)
 #include "build/build_config.h"
 #include "chrome/browser/content_settings/cookie_settings_factory.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/content_settings/mock_settings_observer.h"
 #include "chrome/browser/content_settings/one_time_permission_provider.h"
-#include "chrome/common/pref_names.h"
+#include "chrome/common/pref_names.h"  // FORK(fingerprint)
 #include "chrome/common/url_constants.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/client_hints/common/client_hints.h"
@@ -255,6 +255,7 @@ class ScopedMapNoFactoryTester {
   ~ScopedMapNoFactoryTester() { map->ShutdownOnUIThread(); }
 };
 
+// FORK(fingerprint)
 TEST_F(HostContentSettingsMapTest, FingerprintGeolocationIsOnlyADefault) {
   TestingProfile profile;
   PrefService* prefs = profile.GetPrefs();

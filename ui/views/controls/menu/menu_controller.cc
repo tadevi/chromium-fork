@@ -4199,6 +4199,7 @@ void MenuController::SelectByChar(char16_t character) {
   if (!item->SubmenuIsShowing()) {
     item = item->GetParentMenuItem();
   }
+  // FORK(fix)
   // A native key event can arrive before the root submenu is shown or while
   // it is being dismissed. There is no menu to search in that transition.
   if (!item || !item->GetSubmenu() || item->GetSubmenu()->GetMenuItems().empty()) {

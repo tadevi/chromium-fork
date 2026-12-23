@@ -4370,11 +4370,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        // FORK(fingerprint)
+        // FORK(fingerprint) begin
         return WebGLAny(script_state,
                         fingerprint::WebGLRenderer(
                             Host()->GetTopExecutionContext(),
                             String(ContextGL()->GetString(GL_RENDERER))));
+        // FORK(fingerprint) end
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",
@@ -4382,11 +4383,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
       return ScriptValue::CreateNull(script_state->GetIsolate());
     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
-        // FORK(fingerprint)
+        // FORK(fingerprint) begin
         return WebGLAny(script_state,
                         fingerprint::WebGLVendor(
                             Host()->GetTopExecutionContext(),
                             String(ContextGL()->GetString(GL_VENDOR))));
+        // FORK(fingerprint) end
       }
       SynthesizeGLError(
           GL_INVALID_ENUM, "getParameter",

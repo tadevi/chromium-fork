@@ -230,11 +230,13 @@ class ProfileManager : public Profile::Delegate {
   // implementation to do nothing).
   // Note: Refer to `Profile::CreateStatus` for the definition of CREATED and
   // INITIALIZED profile creation status.
+  // FORK(profile_dialog)
   // `init_prefs_callback`, if supplied, requires a fresh profile and runs
   // after prefs are loaded but before profile services are created.
   void CreateProfileAsync(
       const base::FilePath& profile_path,
       base::OnceCallback<void(Profile*)> initialized_callback,
+      // FORK(profile_dialog)
       base::OnceCallback<void(Profile*)> created_callback = {},
       base::OnceCallback<void(PrefService*)> init_prefs_callback = {});
 
@@ -293,6 +295,7 @@ class ProfileManager : public Profile::Delegate {
       size_t icon_index,
       bool is_hidden,
       base::OnceCallback<void(Profile*)> initialized_callback,
+      // FORK(profile_dialog)
       base::OnceCallback<void(Profile*)> created_callback = {},
       base::OnceCallback<void(PrefService*)> init_prefs_callback = {});
 
@@ -490,6 +493,7 @@ class ProfileManager : public Profile::Delegate {
     // List of callbacks to run when profile is created. Note, when
     // profile is fully loaded this vector will be empty.
     std::vector<ProfileLoadedCallback> created_callbacks;
+    // FORK(profile_dialog)
     base::OnceCallback<void(PrefService*)> init_prefs_callback;
 
    private:

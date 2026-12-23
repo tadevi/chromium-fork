@@ -16,10 +16,10 @@
 #include "base/strings/string_util.h"
 #include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/test/metrics/histogram_tester.h"
-#include "base/values.h"
+#include "base/values.h"  // FORK(fingerprint)
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
-#include "chrome/common/pref_names.h"
+#include "chrome/common/pref_names.h"  // FORK(fingerprint)
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
@@ -231,6 +231,7 @@ class ReduceAcceptLanguageBrowserTest : public InProcessBrowserTest {
   std::optional<std::string> last_accept_language_value_;
 };
 
+// FORK(fingerprint)
 IN_PROC_BROWSER_TEST_F(ReduceAcceptLanguageBrowserTest,
                        FingerprintLanguagesAndDoNotTrackRestoreNativeValues) {
   SetTestOptions({}, {SameOriginRequestUrl()});

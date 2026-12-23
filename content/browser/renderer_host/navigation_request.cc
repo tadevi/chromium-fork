@@ -127,7 +127,7 @@
 #include "content/common/features.h"
 #include "content/common/navigation_params_utils.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/child_process_host.h"
@@ -380,6 +380,7 @@ bool NeedsHTTPOrigin(const std::string& method) {
 // Computes the value that should be set for the User-Agent header, if
 // `user_agent_override` is non-empty, `user_agent_override` is returned as the
 // header value.
+// FORK(fingerprint)
 std::string ComputeUserAgentValue(BrowserContext* browser_context,
                                   const std::string& user_agent_override) {
   if (!user_agent_override.empty()) {
@@ -395,6 +396,7 @@ std::string ComputeUserAgentValue(BrowserContext* browser_context,
           ? UserAgentStringType::kReducedVersion
           : UserAgentStringType::kFullVersion);
 
+  // FORK(fingerprint)
   return GetBrowserContextUserAgent(browser_context);
 }
 
@@ -429,6 +431,7 @@ void AddAdditionalRequestHeaders(
   // https://w3c.github.io/webappsec/specs/upgrade/#feature-detect
   headers->SetHeaderIfMissing("Upgrade-Insecure-Requests", "1");
 
+  // FORK(fingerprint)
   headers->SetHeaderIfMissing(
       net::HttpRequestHeaders::kUserAgent,
       ComputeUserAgentValue(browser_context, user_agent_override));
@@ -7027,6 +7030,7 @@ void NavigationRequest::OnRedirectChecksComplete(
     if (!devtools_user_agent_override_) {
       headers_update_params.modified_headers.SetHeader(
           net::HttpRequestHeaders::kUserAgent,
+          // FORK(fingerprint)
           ComputeUserAgentValue(browser_context, GetUserAgentOverride()));
     }
   }
@@ -11686,6 +11690,7 @@ void NavigationRequest::SetIsOverridingUserAgent(bool override_ua) {
         is_overriding_user_agent(), frame_tree_node_, &headers,
         common_params_->url);
   }
+  // FORK(fingerprint)
   headers.SetHeader(
       net::HttpRequestHeaders::kUserAgent,
       ComputeUserAgentValue(browser_context, GetUserAgentOverride()));

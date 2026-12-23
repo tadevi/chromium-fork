@@ -18,6 +18,7 @@
 #include "content/public/common/content_features.h"
 #include "extensions/buildflags/buildflags.h"
 
+// FORK(proxy)
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/fork/proxy/profile_http_proxy.h"
 #endif
@@ -47,11 +48,14 @@ HttpAuthCoordinator::CreateLoginDelegate(
     scoped_refptr<net::HttpResponseHeaders> response_headers,
     bool do_not_prompt_for_login,
     content::GuestPageHolder* guest,
+    // FORK(proxy)
     content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback,
     bool first_auth_attempt) {
   auto flow_owned = std::make_unique<Flow>(
+      // FORK(proxy)
       this, web_contents, browser_context, auth_info, request_id,
       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
+      // FORK(proxy)
       url, response_headers, do_not_prompt_for_login, first_auth_attempt,
       std::move(auth_required_callback));
   Flow* flow = flow_owned.get();
@@ -94,6 +98,7 @@ HttpAuthCoordinator::CreateLoginDelegateFromLoginHandler(
 HttpAuthCoordinator::Flow::Flow(
     HttpAuthCoordinator* coordinator,
     content::WebContents* web_contents,
+    // FORK(proxy)
     content::BrowserContext* browser_context,
     const net::AuthChallengeInfo& auth_info,
     const content::GlobalRequestID& request_id,
@@ -102,9 +107,11 @@ HttpAuthCoordinator::Flow::Flow(
     const GURL& url,
     scoped_refptr<net::HttpResponseHeaders> response_headers,
     bool do_not_prompt_for_login,
+    // FORK(proxy)
     bool first_auth_attempt,
     content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback)
     : coordinator_(coordinator),
+// FORK(proxy)
 #if BUILDFLAG(IS_MAC)
       browser_context_(browser_context ? browser_context->GetWeakPtr()
                                        : nullptr),
@@ -214,6 +221,7 @@ void HttpAuthCoordinator::Flow::ShowDialog() {
   // valid.
   CHECK(callback_);
 
+// FORK(proxy)
 #if BUILDFLAG(IS_MAC)
   // This is the last non-UI source, after policy and extension handlers. Only
   // the profile's configured proxy challenge can consume its credentials.

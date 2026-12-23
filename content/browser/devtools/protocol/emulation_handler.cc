@@ -32,9 +32,9 @@
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "content/browser/screen_orientation/screen_orientation_provider.h"
 #include "content/browser/web_contents/web_contents_impl.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/devtools_agent_host_client.h"
-#include "content/public/browser/fork/web_contents_geolocation.h"
+#include "content/public/browser/fork/web_contents_geolocation.h"  // FORK(fingerprint)
 #include "content/public/common/url_constants.h"
 #include "net/http/http_util.h"
 #include "services/device/public/cpp/generic_sensor/sensor_reading.h"
@@ -648,6 +648,7 @@ Response EmulationHandler::ClearGeolocationOverride() {
   if (!host_)
     return Response::InternalError();
 
+  // FORK(fingerprint)
   RestoreDefaultGeolocation(*GetWebContents());
   geolocation_overridden_ = false;
   return Response::Success();
@@ -1004,6 +1005,7 @@ Response EmulationHandler::SetUserAgentOverride(
   Emulation::UserAgentMetadata& ua_metadata = *ua_metadata_override;
   blink::UserAgentMetadata new_ua_metadata;
   blink::UserAgentMetadata default_ua_metadata =
+      // FORK(fingerprint)
       GetBrowserContextUserAgentMetadata(host_ ? host_->GetBrowserContext()
                                                : nullptr);
 

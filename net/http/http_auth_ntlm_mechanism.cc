@@ -39,6 +39,7 @@ HttpAuthNtlmMechanism::GenerateRandomProc g_generate_random_proc =
     GenerateRandom;
 
 // static
+// FORK(fingerprint)
 HttpAuthNtlmMechanism::HostNameProc g_host_name_proc = [] {
   // Fingerprint protection: never disclose the real machine name.
   return std::string("WORKSTATION");

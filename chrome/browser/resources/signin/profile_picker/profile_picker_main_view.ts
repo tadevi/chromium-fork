@@ -21,7 +21,7 @@ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_liste
 import {assert} from 'chrome://resources/js/assert.js';
 import {EventTracker} from 'chrome://resources/js/event_tracker.js';
 import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
-import {isMac} from 'chrome://resources/js/platform.js';
+import {isMac} from 'chrome://resources/js/platform.js';  // FORK(profile_dialog)
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
@@ -278,12 +278,15 @@ export class ProfilePickerMainViewElement extends
       return;
     }
 
-    chrome.metricsPrivate.recordUserAction('ProfilePicker_AddClicked');
+    // FORK(profile_dialog) begin
     if (isMac) {
+      chrome.metricsPrivate.recordUserAction('ProfilePicker_AddClicked');
       this.manageProfilesBrowserProxy_.addProfile();
       return;
     }
+    // FORK(profile_dialog) end
     this.disableAllPickerButtons_();
+    chrome.metricsPrivate.recordUserAction('ProfilePicker_AddClicked');
     navigateTo(Routes.NEW_PROFILE);
   }
 

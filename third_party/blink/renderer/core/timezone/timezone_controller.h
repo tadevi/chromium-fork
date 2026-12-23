@@ -24,6 +24,7 @@ namespace blink {
 // time zone with the one specified by the client. The client can change the
 // time zone, however no other client will be allowed to set another override
 // until the existing override is removed. When the override is removed, the
+// FORK(fingerprint)
 // renderer falls back to the profile's configured time zone, if any, or the
 // current host system time zone.
 class CORE_EXPORT TimeZoneController final
@@ -91,6 +92,7 @@ class CORE_EXPORT TimeZoneController final
   static void ChangeTimeZoneOverride(const String&);
   static bool SetIcuTimeZoneAndNotifyV8(const String& timezone_id);
 
+  // FORK(fingerprint)
   const String& GetDefaultTimezoneId();
   const String& GetHostTimezoneId();
 
@@ -104,6 +106,7 @@ class CORE_EXPORT TimeZoneController final
   base::Lock lock_;
 
   String host_timezone_id_ GUARDED_BY(lock_);
+  // FORK(fingerprint)
   String profile_timezone_id_ GUARDED_BY(lock_);
   String override_timezone_id_ GUARDED_BY(lock_);
 };

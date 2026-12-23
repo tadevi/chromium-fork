@@ -26,7 +26,7 @@
 
 #include "third_party/blink/renderer/core/dom/element.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include <algorithm>
 #include <bitset>
 #include <limits>
@@ -3580,6 +3580,7 @@ DOMRectList* Element::getClientRects() {
   for (auto& rect : rects) {
     GetDocument().AdjustRectForScrollAndAbsoluteZoom(rect,
                                                      *element_layout_object);
+    // FORK(fingerprint)
     rect = fingerprint::NoiseRect(GetExecutionContext(), rect);
   }
   return MakeGarbageCollected<DOMRectList>(rects);
@@ -3678,6 +3679,7 @@ DOMRect* Element::GetBoundingClientRectForBinding() {
   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
   // impact is understood.
   SyncScrollAttemptHeuristic::DidAccessScrollOffset();
+  // FORK(fingerprint)
   DOMRect* rect = GetBoundingClientRect();
   return DOMRect::FromRectF(fingerprint::NoiseRect(
       GetExecutionContext(),

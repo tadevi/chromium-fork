@@ -4,20 +4,21 @@
 
 #include "chrome/browser/profiles/profile.h"
 
-#include <string>
+#include <string>  // FORK(fingerprint)
 #include <utility>
 
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile_testing_helper.h"
-#include "chrome/common/pref_names.h"
+#include "chrome/common/pref_names.h"  // FORK(fingerprint)
 #include "chrome/test/base/testing_profile.h"
-#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service.h"  // FORK(fingerprint)
 #include "content/public/browser/fork/browser_context_user_agent.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 using ProfileTest = testing::Test;
 
+// FORK(fingerprint)
 TEST_F(ProfileTest, FingerprintUserAgentIsSampledOncePerProfile) {
   ProfileTestingHelper helper;
   helper.SetUp();

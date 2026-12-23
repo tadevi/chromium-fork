@@ -119,7 +119,7 @@
 #include "chrome/browser/ui/side_panel/side_panel_enums.h"
 #include "chrome/browser/ui/side_panel/side_panel_registry.h"
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
-#include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"
+#include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"  // FORK(motion_ipc)
 #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
 #include "chrome/browser/ui/tabs/features.h"
 #include "chrome/browser/ui/tabs/organizer/organizer_panel_controller.h"
@@ -397,7 +397,7 @@
 #include "chrome/browser/ui/views/frame/immersive_mode_overlay_views_mac.h"
 #include "components/remote_cocoa/app_shim/application_bridge.h"
 #include "components/remote_cocoa/browser/application_host.h"
-#include "content/public/browser/fork/web_contents_foreground_rendering.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"  // FORK(motion_ipc)
 #endif
 
 #if defined(USE_AURA)
@@ -1424,6 +1424,7 @@ void BrowserView::OnVerticalTabStripModeChanged(
 // BrowserView, BrowserWindow implementation:
 
 void BrowserView::Show() {
+  // FORK(motion_ipc)
   if (motion_browser_view_spike::Enabled()) {
     return;
   }
@@ -1512,6 +1513,7 @@ void BrowserView::Show() {
 }
 
 void BrowserView::ShowInactive() {
+  // FORK(motion_ipc)
   if (motion_browser_view_spike::Enabled()) {
     return;
   }
@@ -1581,6 +1583,7 @@ void BrowserView::Close() {
 }
 
 void BrowserView::Activate() {
+  // FORK(motion_ipc)
   if (motion_browser_view_spike::Enabled()) {
     return;
   }
@@ -3562,6 +3565,7 @@ void BrowserView::OnTabStripModelChanged(
     }
   }
 
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
   // Scripts and pages in background tabs and covered windows keep running and
   // rendering.
@@ -3575,6 +3579,7 @@ void BrowserView::OnTabStripModelChanged(
   }
 
   for ([[maybe_unused]] const auto& contents : change.GetInsert()->contents) {
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
     content::SetWebContentsForegroundRendering(*contents.contents, true);
 #endif

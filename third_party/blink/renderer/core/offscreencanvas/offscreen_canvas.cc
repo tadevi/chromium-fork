@@ -4,7 +4,7 @@
 
 #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include <memory>
 #include <utility>
 
@@ -600,6 +600,7 @@ ScriptPromise<Blob> OffscreenCanvas::convertToBlob(
     return EmptyPromise();
   }
 
+  // FORK(fingerprint)
   scoped_refptr<StaticBitmapImage> image_bitmap = fingerprint::NoiseImage(
       ExecutionContext::From(script_state),
       IsWebGL() ? "webgl-image" : "canvas", context_->GetImage());

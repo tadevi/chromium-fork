@@ -42,7 +42,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/fork/web_contents_foreground_rendering.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"  // FORK(motion_ipc)
 #include "content/public/common/content_features.h"
 #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
 #include "url/gurl.h"
@@ -361,6 +361,7 @@ void TabLifecycleUnitSource::TabLifecycleUnit::
 bool TabLifecycleUnitSource::TabLifecycleUnit::Discard(
     LifecycleUnitDiscardReason reason,
     uint64_t tab_memory_footprint_estimate) {
+  // FORK(motion_ipc)
   const bool foreground_rendered =
       content::IsWebContentsForegroundRenderingEnabled(*web_contents());
   // Foreground rendering does not imply that the tab is selected in native UI.

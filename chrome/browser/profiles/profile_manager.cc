@@ -824,6 +824,7 @@ bool ProfileManager::LoadProfileByPath(const base::FilePath& profile_path,
 void ProfileManager::CreateProfileAsync(
     const base::FilePath& profile_path,
     base::OnceCallback<void(Profile*)> initialized_callback,
+    // FORK(profile_dialog)
     base::OnceCallback<void(Profile*)> created_callback,
     base::OnceCallback<void(PrefService*)> init_prefs_callback) {
   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M162);
@@ -836,6 +837,7 @@ void ProfileManager::CreateProfileAsync(
     deferred_asynchronous_loads_.push_back(base::BindOnce(
         &ProfileManager::CreateProfileAsync, base::Unretained(this),
         profile_path, std::move(initialized_callback),
+        // FORK(profile_dialog)
         std::move(created_callback), std::move(init_prefs_callback)));
     return;
   }
@@ -847,6 +849,7 @@ void ProfileManager::CreateProfileAsync(
     pending_it->second.push_back(base::BindOnce(
         &ProfileManager::CreateProfileAsync, weak_factory_.GetWeakPtr(),
         profile_path, std::move(initialized_callback),
+        // FORK(profile_dialog)
         std::move(created_callback), std::move(init_prefs_callback)));
     return;
   }
@@ -863,6 +866,7 @@ void ProfileManager::CreateProfileAsync(
   ProfileInfo* info = nullptr;
 
   if (iter != profiles_info_.end()) {
+    // FORK(profile_dialog)
     // An already loading profile cannot guarantee these prefs are installed
     // before any keyed service uses the network.
     if (init_prefs_callback) {
@@ -875,6 +879,7 @@ void ProfileManager::CreateProfileAsync(
   } else {
     // Initiate asynchronous creation process.
     info = RegisterOwnedProfile(CreateProfileAsyncHelper(profile_path));
+    // FORK(profile_dialog)
     info->init_prefs_callback = std::move(init_prefs_callback);
   }
 
@@ -1043,6 +1048,7 @@ void ProfileManager::CreateMultiProfileAsync(
     size_t icon_index,
     bool is_hidden,
     base::OnceCallback<void(Profile*)> initialized_callback,
+    // FORK(profile_dialog)
     base::OnceCallback<void(Profile*)> created_callback,
     base::OnceCallback<void(PrefService*)> init_prefs_callback) {
   // On Android, multiple profiles are only supported behind
@@ -1108,6 +1114,7 @@ void ProfileManager::CreateMultiProfileAsync(
                      base::BindOnce(&ProfileManager::CreateProfileAsync,
                                     profile_manager->weak_factory_.GetWeakPtr(),
                                     new_path, std::move(initialized_callback),
+                                    // FORK(profile_dialog)
                                     std::move(created_callback),
                                     std::move(init_prefs_callback))));
 }
@@ -1213,6 +1220,7 @@ void ProfileManager::InitProfileUserPrefs(Profile* profile) {
     return;
   }
 
+  // FORK(profile_dialog)
   auto it = profiles_info_.find(profile->GetPath());
   if (it != profiles_info_.end() && it->second->init_prefs_callback) {
     std::move(it->second->init_prefs_callback).Run(profile->GetPrefs());

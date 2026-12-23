@@ -12,7 +12,7 @@ import("//build/config/ui.gni")
 import("//components/viz/common/debugger/viz_debugger.gni")
 import("//components/vrp_flags/features.gni")
 import("//content/browser/devtools/features.gni")
-import("//content/browser/fork/sources.gni")  # FORK
+import("//content/browser/fork/sources.gni")  # FORK(fingerprint, motion_ipc)
 import("//content/common/features.gni")
 import("//content/public/common/features.gni")
 import("//content/public/common/zygote/features.gni")
@@ -2417,7 +2417,7 @@ source_set("browser") {
     "worker_host/worker_util.cc",
     "worker_host/worker_util.h",
   ]
-  sources += fork_content_browser_sources  # FORK
+  sources += fork_content_browser_sources  # FORK(fingerprint, motion_ipc)
 
   if (is_android) {
     sources += [

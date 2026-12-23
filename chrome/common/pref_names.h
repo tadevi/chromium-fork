@@ -764,11 +764,13 @@ inline constexpr char kPartitionPerHostZoomLevels[] =
 inline constexpr char kPinnedTabs[] = "pinned_tabs";
 #endif  // !BUILDFLAG(IS_ANDROID)
 
-// Preference to disable 3D APIs (WebGL).
+// FORK(fingerprint) begin
 // Per-profile secret and settings for fingerprint protection.
 inline constexpr char kFingerprintSeed[] = "privacy.fingerprint_seed";
 inline constexpr char kFingerprintSettings[] = "privacy.fingerprint";
+// FORK(fingerprint) end
 
+// Preference to disable 3D APIs (WebGL).
 inline constexpr char kDisable3DAPIs[] = "disable_3d_apis";
 
 // Preference to enable SwiftShader for WebGL fallback.

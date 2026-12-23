@@ -42,7 +42,7 @@
 #include "components/omnibox/common/omnibox_features.h"
 #include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url_service.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/client_hints.h"
 #include "content/public/browser/frame_accept_header.h"
 #include "content/public/browser/navigation_controller.h"
@@ -102,6 +102,7 @@ class CheckForCancelledOrPausedDelegate
 
 // Computes the user agent value that should set for the User-Agent header.
 std::string GetUserAgentValue(const GURL& request_url,
+                              // FORK(fingerprint)
                               content::WebContents& web_contents,
                               Profile* profile) {
   if (web_contents.GetDelegate() &&
@@ -118,6 +119,7 @@ std::string GetUserAgentValue(const GURL& request_url,
       }
     }
   }
+  // FORK(fingerprint)
   return content::GetBrowserContextUserAgentOverride(profile).value_or(
       embedder_support::GetUserAgent());
 }
@@ -310,6 +312,7 @@ bool SearchPrefetchRequest::StartPrefetchRequest(
 
   resource_request->headers.SetHeader(
       net::HttpRequestHeaders::kUserAgent,
+      // FORK(fingerprint)
       GetUserAgentValue(prefetch_url_, web_contents, profile));
   resource_request->headers.SetHeader(blink::kSecPurposeHeaderName,
                                       blink::kSecPurposePrefetchHeaderValue);

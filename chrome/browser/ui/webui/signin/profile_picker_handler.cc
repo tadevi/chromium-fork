@@ -287,6 +287,7 @@ void ProfilePickerHandler::RegisterMessages() {
       "mainViewInitialize",
       base::BindRepeating(&ProfilePickerHandler::HandleMainViewInitialize,
                           base::Unretained(this)));
+// FORK(profile_dialog)
 #if BUILDFLAG(IS_MAC)
   web_ui()->RegisterMessageCallback(
       "addProfile", base::BindRepeating(&ProfilePickerHandler::HandleAddProfile,
@@ -404,6 +405,7 @@ void ProfilePickerHandler::HandleMainViewInitialize(
   }
 }
 
+// FORK(profile_dialog)
 #if BUILDFLAG(IS_MAC)
 void ProfilePickerHandler::HandleAddProfile(const base::ListValue& args) {
   ProfilePicker::Show(ProfilePicker::Params::FromEntryPoint(

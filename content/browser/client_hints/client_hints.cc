@@ -28,7 +28,7 @@
 #include "content/browser/renderer_host/navigator_delegate.h"
 #include "content/browser/renderer_host/render_view_host_impl.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/client_hints_controller_delegate.h"
 #include "content/public/browser/content_browser_client.h"
@@ -673,6 +673,7 @@ enum class ClientUaHeaderCallType {
 
 // Implementation of UpdateNavigationRequestClientUaHeaders().
 void UpdateNavigationRequestClientUaHeadersImpl(
+    // FORK(fingerprint)
     BrowserContext* browser_context,
     ClientHintsControllerDelegate* delegate,
     bool is_ua_override_on,
@@ -683,6 +684,7 @@ void UpdateNavigationRequestClientUaHeadersImpl(
     const ClientHintsExtendedData& data,
     FrameTreeNode* ftn_for_devtools_override) {
   std::optional<blink::UserAgentMetadata> ua_metadata;
+  // FORK(fingerprint)
   bool disable_due_to_custom_ua =
       GetBrowserContextUserAgentOverride(browser_context).has_value();
   if (is_ua_override_on) {
@@ -847,6 +849,7 @@ void UpdateNavigationRequestClientUaHeaders(
   // the DevTools UA override logic.
   ClientHintsExtendedData data(origin, frame_tree_node, delegate);
   UpdateNavigationRequestClientUaHeadersImpl(
+      // FORK(fingerprint)
       frame_tree_node->navigator().controller().GetBrowserContext(), delegate,
       override_ua, frame_tree_node, ClientUaHeaderCallType::kAfterCreated,
       headers, {}, data,
@@ -915,6 +918,7 @@ void AddRequestClientHintsHeaders(
   }
 
   UpdateNavigationRequestClientUaHeadersImpl(
+      // FORK(fingerprint)
       context, delegate, is_ua_override_on, frame_tree_node,
       ClientUaHeaderCallType::kDuringCreation, headers, container_policy, data,
       ftn_for_devtools_override);

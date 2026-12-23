@@ -148,7 +148,7 @@
 #include "content/common/in_process_child_thread_params.h"
 #include "content/public/browser/browser_child_process_host.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/child_process_host.h"
 #include "content/public/browser/content_browser_client.h"
@@ -2118,12 +2118,15 @@ bool RenderProcessHostImpl::Init() {
   uint64_t trace_id = base::Token::CreateRandom().high();
   TRACE_EVENT("navigation", "RenderProcessHostImpl::Init",
               perfetto::Flow::Global(trace_id));
+  // FORK(fingerprint)
   ContentBrowserClient* browser_client = GetContentClient()->browser();
   BrowserContext* browser_context = GetBrowserContext();
   GetRendererInterface()->InitializeRenderer(
+      // FORK(fingerprint)
       GetBrowserContextUserAgent(browser_context),
       GetBrowserContextUserAgentMetadata(browser_context),
       storage_partition_impl_->cors_exempt_header_list(),
+      // FORK(fingerprint)
       browser_client->GetOriginTrialsSettings(), cpu_tier, trace_id);
 
   if (run_renderer_in_process()) {

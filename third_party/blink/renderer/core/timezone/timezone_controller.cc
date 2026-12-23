@@ -16,7 +16,7 @@
 #include "third_party/blink/public/platform/task_type.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -107,6 +107,7 @@ TimeZoneController::~TimeZoneController() = default;
 
 // static
 void TimeZoneController::Init() {
+  // FORK(fingerprint)
   const String profile_timezone_id =
       fingerprint::SwitchValue("fingerprint-timezone");
   if (!profile_timezone_id.empty()) {
@@ -185,6 +186,7 @@ TimeZoneController::SetTimeZoneOverride(const String& timezone_id) {
     return {TimeZoneOverrideStatus::kAlreadyInEffect, nullptr};
   }
 
+  // FORK(fingerprint)
   // Only notify if the override differs from the current default.
   if (!CanonicalEquals(timezone_id, instance().GetDefaultTimezoneId())) {
     if (!SetIcuTimeZoneAndNotifyV8(timezone_id)) {
@@ -216,6 +218,7 @@ void TimeZoneController::ClearTimeZoneOverride() {
 
   DCHECK(HasTimeZoneOverride());
 
+  // FORK(fingerprint)
   const String& default_timezone_id = instance().GetDefaultTimezoneId();
   if (!CanonicalEquals(default_timezone_id, instance().override_timezone_id_)) {
     SetIcuTimeZoneAndNotifyV8(default_timezone_id);
@@ -273,12 +276,15 @@ bool TimeZoneController::SetIcuTimeZoneAndNotifyV8(const String& timezone_id) {
 void TimeZoneController::OnTimeZoneChange(const String& timezone_id) {
   DCHECK(IsMainThread());
 
+  // FORK(fingerprint)
   base::AutoLock locker(lock_);
 
+  // FORK(fingerprint)
   // Keep tracking the host without displacing a profile or DevTools override.
   host_timezone_id_ = timezone_id;
   if (profile_timezone_id_.empty() && !HasTimeZoneOverride()) {
     SetIcuTimeZoneAndNotifyV8(timezone_id);
+  // FORK(fingerprint)
   }
 }
 

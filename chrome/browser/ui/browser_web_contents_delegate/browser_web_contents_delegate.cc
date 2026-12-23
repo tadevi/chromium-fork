@@ -20,7 +20,7 @@
 #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
 #include "chrome/browser/devtools/devtools_window.h"
 #include "chrome/browser/file_select_helper.h"
-#include "chrome/browser/fork/motion_ipc/motion_ipc_hidden_policy.h"
+#include "chrome/browser/fork/motion_ipc/motion_ipc_hidden_policy.h"  // FORK(motion_ipc)
 #include "content/public/browser/file_select_listener.h"
 #include "chrome/browser/headless/headless_mode_util.h"
 #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
@@ -1195,6 +1195,7 @@ void BrowserWebContentsDelegate::RendererResponsive(
 content::JavaScriptDialogManager*
 BrowserWebContentsDelegate::GetJavaScriptDialogManager(
     content::WebContents* source) {
+  // FORK(motion_ipc)
   if (motion_ipc::DenyHiddenUi()) return motion_ipc::HiddenDialogManager();
   if (content::JavaScriptDialogManager* interceptor =
           actor::JavaScriptDialogInterceptor::MaybeGetForWebContents(source)) {
@@ -1214,6 +1215,7 @@ void BrowserWebContentsDelegate::RunFileChooser(
     content::RenderFrameHost* render_frame_host,
     scoped_refptr<content::FileSelectListener> listener,
     const blink::mojom::FileChooserParams& params) {
+  // FORK(motion_ipc)
   if (motion_ipc::DenyHiddenUi()) {
     listener->FileSelectionCanceled();
     return;
@@ -1226,6 +1228,7 @@ void BrowserWebContentsDelegate::EnumerateDirectory(
     content::WebContents* web_contents,
     scoped_refptr<content::FileSelectListener> listener,
     const base::FilePath& path) {
+  // FORK(motion_ipc)
   if (motion_ipc::DenyHiddenUi()) {
     listener->FileSelectionCanceled();
     return;

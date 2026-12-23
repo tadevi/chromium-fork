@@ -16,7 +16,7 @@ if (!is_android) {
       "//chrome/browser/content_settings:content_settings_factory",
       "//chrome/browser/policy:test_support",
       "//chrome/browser/profiles:profile",
-      "//chrome/common:constants",
+      "//chrome/common:constants",  # FORK(fingerprint)
       "//chrome/test:test_support",
       "//components/content_settings/core/browser",
       "//components/content_settings/core/common",

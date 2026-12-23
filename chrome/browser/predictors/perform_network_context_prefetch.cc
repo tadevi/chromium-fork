@@ -14,14 +14,14 @@
 #include "chrome/browser/predictors/prefetch_traffic_annotation.h"
 #include "chrome/browser/predictors/resource_prefetch_predictor.h"
 #include "chrome/browser/preloading/preloading_utils.h"
-#include "chrome/browser/fork/fingerprint/fingerprint_settings.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_settings.h"  // FORK(fingerprint)
 #include "chrome/browser/profiles/profile.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/language/core/browser/language_prefs.h"
 #include "components/language/core/browser/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/variations/net/variations_http_headers.h"
-#include "content/public/browser/fork/browser_context_user_agent.h"
+#include "content/public/browser/fork/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/global_request_id.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/base/isolation_info.h"
@@ -89,6 +89,7 @@ bool IsBannedCrossSiteAuth(const GURL& url,
       url, /*compute_schemefully=*/true);
 }
 
+// FORK(fingerprint)
 // Prefetches one subresource URL using NetworkContext::Prefetch. This is
 // similar to PrefetchManager::PrefetchUrl(), but makes more effort to predict
 // the exact headers and other fields that the render process will set.
@@ -128,6 +129,7 @@ void PrefetchResource(
   // TODO(crbug.com/342445996): We either need the predictor to predict client
   // hints headers, or we need the code in //content/browser/client_hints to be
   // refactored so be more general so that it is usable here.
+  // FORK(fingerprint)
   if (ua_metadata) {
     headers.SetHeader("sec-ch-ua",
                       ua_metadata->SerializeBrandMajorVersionList());
@@ -205,6 +207,7 @@ void PrefetchResource(
 }
 
 std::string ComputeAcceptLanguageHeaderValue(const PrefService* prefs) {
+  // FORK(fingerprint)
   if (auto language = fingerprint_settings::GetLanguageOverride(*prefs)) {
     return net::HttpUtil::GenerateAcceptLanguageHeader(
         net::HttpUtil::ExpandLanguageList(*language));
@@ -256,6 +259,7 @@ void PerformNetworkContextPrefetch(Profile* profile,
   network::mojom::NetworkContext* network_context =
       storage_partition->GetNetworkContext();
   CHECK(network_context);
+  // FORK(fingerprint)
   const auto custom_user_agent =
       content::GetBrowserContextUserAgentOverride(profile);
   std::optional<blink::UserAgentMetadata> ua_metadata;
@@ -264,6 +268,7 @@ void PerformNetworkContextPrefetch(Profile* profile,
   }
 
   const PrefService* prefs = profile->GetPrefs();
+  // FORK(fingerprint)
   const std::string user_agent =
       custom_user_agent.value_or(embedder_support::GetUserAgent());
   const std::string accept_language = ComputeAcceptLanguageHeaderValue(prefs);

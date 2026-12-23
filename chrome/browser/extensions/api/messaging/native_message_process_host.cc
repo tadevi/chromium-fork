@@ -28,6 +28,7 @@
 #include "chrome/browser/extensions/api/messaging/native_messaging_logging.h"
 #include "chrome/browser/extensions/api/messaging/native_process_launcher.h"
 #include "chrome/browser/profiles/profile.h"
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/fork/motion_ipc/motion_ipc_bootstrap.h"
 #include "chrome/browser/fork/motion_ipc/motion_ipc_service.h"
@@ -114,6 +115,7 @@ std::unique_ptr<NativeMessageHost> NativeMessageHost::Create(
     const std::string& native_host_name,
     bool allow_user_level,
     std::string* error_message) {
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
   if (native_host_name == motion_ipc::kBootstrapHost) {
     auto host = motion_ipc::CreateBootstrapHost(

@@ -31,6 +31,7 @@
 #include "third_party/blink/public/mojom/renderer_preference_watcher.mojom.h"
 #include "ui/native_theme/native_theme.h"
 
+// FORK(proxy)
 #if BUILDFLAG(IS_MAC)
 #include "components/proxy_config/proxy_config_pref_names.h"
 #endif
@@ -140,6 +141,7 @@ PrefWatcher::PrefWatcher(Profile* profile) : profile_(profile) {
       &PrefWatcher::UpdateRendererPreferences, base::Unretained(this));
   profile_pref_change_registrar_.Add(language::prefs::kAcceptLanguages,
                                      renderer_callback);
+  // FORK(fingerprint, proxy) begin
   profile_pref_change_registrar_.Add(language::prefs::kForcedLanguages,
                                      renderer_callback);
   profile_pref_change_registrar_.Add(prefs::kFingerprintSettings,
@@ -148,6 +150,7 @@ PrefWatcher::PrefWatcher(Profile* profile) : profile_(profile) {
   profile_pref_change_registrar_.Add(proxy_config::prefs::kProxy,
                                      renderer_callback);
 #endif
+  // FORK(fingerprint, proxy) end
   profile_pref_change_registrar_.Add(prefs::kEnableReferrers,
                                      renderer_callback);
   profile_pref_change_registrar_.Add(prefs::kEnableEncryptedMedia,

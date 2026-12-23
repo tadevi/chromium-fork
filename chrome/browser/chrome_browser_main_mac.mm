@@ -16,7 +16,7 @@
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/i18n/rtl.h"
-#include "base/logging.h"
+#include "base/logging.h"  // FORK(motion_ipc)
 #include "base/mac/mac_util.h"
 #include "base/metrics/histogram_functions.h"
 #include "base/path_service.h"
@@ -35,7 +35,7 @@
 #include "chrome/browser/mac/metrics.h"
 #include "chrome/browser/ui/cocoa/main_menu_builder.h"
 #include "chrome/browser/ui/cocoa/renderer_context_menu/chrome_swizzle_services_menu_updater.h"
-#include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"
+#include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"  // FORK(motion_ipc)
 #include "chrome/browser/fork/motion_ipc/motion_ipc.h"
 #include "chrome/browser/updater/updater.h"
 #include "chrome/common/channel_info.h"
@@ -104,6 +104,7 @@ int ChromeBrowserMainPartsMac::PreEarlyInitialization() {
 void ChromeBrowserMainPartsMac::PreCreateMainMessageLoop() {
   ChromeBrowserMainPartsPosix::PreCreateMainMessageLoop();
 
+  // FORK(motion_ipc)
   if (motion_browser_view_spike::Enabled()) {
     // The app waits for this acknowledgement before requesting any tabs.
     CHECK([NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited]);
@@ -202,10 +203,12 @@ void ChromeBrowserMainPartsMac::PostBrowserStart() {
   ChromeBrowserMainPartsPosix::PostBrowserStart();
 
   browser_actuator::MaybeSweepProfileRegistryOnStartup();
+  // FORK(motion_ipc)
   motion_ipc::Start();
 }
 
 void ChromeBrowserMainPartsMac::DidEndMainMessageLoop() {
+  // FORK(motion_ipc)
   motion_ipc::Stop();
   [AppController.sharedController didEndMainMessageLoop];
 }

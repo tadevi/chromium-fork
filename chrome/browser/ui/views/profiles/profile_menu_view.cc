@@ -113,9 +113,9 @@
 
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/apps/app_shim/app_shim_manager_mac.h"
-#include "chrome/browser/fork/profile_dialog/fingerprint_profile_dialog.h"
+#include "chrome/browser/fork/profile_dialog/fingerprint_profile_dialog.h"  // FORK(profile_dialog)
 #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
-#include "ui/base/base_window.h"
+#include "ui/base/base_window.h"  // FORK(profile_dialog)
 #endif
 
 namespace {
@@ -521,11 +521,13 @@ void ProfileMenuView::OnEditProfileButtonClicked() {
   // Closing the menu may delete `this`.
   BrowserWindowInterface* browser_ptr = &browser();
   GetWidget()->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
+// FORK(profile_dialog)
 #if BUILDFLAG(IS_MAC)
   profile_dialog::ShowEditFingerprintProfileDialog(
       browser_ptr->GetWindow()->GetNativeWindow(), *browser_ptr->GetProfile());
 #else
   chrome::ShowEditProfile(browser_ptr);
+// FORK(profile_dialog)
 #endif
 }
 

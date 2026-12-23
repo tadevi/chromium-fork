@@ -27,7 +27,7 @@
 
 #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include <math.h>
 
 #include <limits>
@@ -1477,6 +1477,7 @@ String HTMLCanvasElement::ToDataURLInternal(
   ImageEncodingMimeType encoding_mime_type =
       ImageEncoderUtils::ToEncodingMimeType(mime_type);
 
+  // FORK(fingerprint)
   scoped_refptr<StaticBitmapImage> image_bitmap = fingerprint::NoiseImage(
       GetExecutionContext(), IsWebGL() ? "webgl-image" : "canvas",
       Snapshot(source_buffer));
@@ -1582,6 +1583,7 @@ void HTMLCanvasElement::toBlob(V8BlobCallback* callback,
       ImageEncoderUtils::ToEncodingMimeType(mime_type);
 
   CanvasAsyncBlobCreator* async_creator = nullptr;
+  // FORK(fingerprint)
   scoped_refptr<StaticBitmapImage> image_bitmap = fingerprint::NoiseImage(
       GetExecutionContext(), IsWebGL() ? "webgl-image" : "canvas",
       Snapshot(kBackBuffer));

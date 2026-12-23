@@ -14,6 +14,7 @@ export class TestManageProfilesBrowserProxy extends TestBrowserProxy implements
   constructor() {
     super([
       'initializeMainView',
+      // FORK(profile_dialog)
       'addProfile',
       'launchGuestProfile',
       'openEditProfile',
@@ -77,6 +78,7 @@ export class TestManageProfilesBrowserProxy extends TestBrowserProxy implements
     this.methodCalled('initializeMainView');
   }
 
+  // FORK(profile_dialog)
   addProfile() {
     this.methodCalled('addProfile');
   }

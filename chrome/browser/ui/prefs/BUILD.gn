@@ -66,6 +66,7 @@ source_set("impl") {
     ]
   }
 
+  # FORK(proxy)
   if (is_mac) {
     deps += [ "//components/proxy_config" ]
   }

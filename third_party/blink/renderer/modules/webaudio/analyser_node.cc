@@ -25,7 +25,7 @@
 
 #include "third_party/blink/renderer/modules/webaudio/analyser_node.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include "third_party/blink/renderer/bindings/modules/v8/v8_analyser_options.h"
 #include "third_party/blink/renderer/modules/webaudio/analyser_handler.h"
 #include "third_party/blink/renderer/modules/webaudio/audio_graph_tracer.h"
@@ -127,6 +127,7 @@ double AnalyserNode::smoothingTimeConstant() const {
 void AnalyserNode::getFloatFrequencyData(NotShared<DOMFloat32Array> array) {
   GetAnalyserHandler().GetFloatFrequencyData(array.Get(),
                                              context()->currentTime());
+  // FORK(fingerprint)
   if (auto seed =
           fingerprint::Seed(context()->GetExecutionContext(), "audio")) {
     fingerprint::NoiseSamples(*seed, array->AsSpan());
@@ -140,6 +141,7 @@ void AnalyserNode::getByteFrequencyData(NotShared<DOMUint8Array> array) {
 
 void AnalyserNode::getFloatTimeDomainData(NotShared<DOMFloat32Array> array) {
   GetAnalyserHandler().GetFloatTimeDomainData(array.Get());
+  // FORK(fingerprint)
   if (auto seed =
           fingerprint::Seed(context()->GetExecutionContext(), "audio")) {
     fingerprint::NoiseSamples(*seed, array->AsSpan());

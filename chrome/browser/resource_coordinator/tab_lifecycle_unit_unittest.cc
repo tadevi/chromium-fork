@@ -45,7 +45,7 @@
 #include "components/performance_manager/public/performance_manager.h"
 #include "components/performance_manager/test_support/test_harness_helper.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/fork/web_contents_foreground_rendering.h"
+#include "content/public/browser/fork/web_contents_foreground_rendering.h"  // FORK(motion_ipc)
 #include "content/public/common/content_features.h"
 #include "content/public/common/referrer.h"
 #include "content/public/test/mock_render_process_host.h"
@@ -240,6 +240,7 @@ TEST_F(TabLifecycleUnitTest, CanDiscardByDefault) {
   ExpectCanDiscardTrueAllReasons(&tab_lifecycle_unit);
 }
 
+// FORK(motion_ipc)
 TEST_F(TabLifecycleUnitTest, ForegroundRenderingBlocksAutomaticDiscard) {
   TabLifecycleUnit lifecycle_unit(GetTabLifecycleUnitSource(), web_contents_,
                                  tab_strip_model_.get());

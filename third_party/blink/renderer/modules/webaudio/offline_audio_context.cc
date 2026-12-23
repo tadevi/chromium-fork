@@ -25,7 +25,7 @@
 
 #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include <limits>
 #include <optional>
 
@@ -607,6 +607,7 @@ void OfflineAudioContext::OnChunkRendered() {
   CHECK(rendered_buffer);
   // Keep the target queued across `Resolve()` so synchronous thenable getters
   // can enqueue more chunks without starting a duplicate render.
+  // FORK(fingerprint)
   if (auto seed = fingerprint::Seed(GetExecutionContext(), "audio")) {
     for (unsigned i = 0; i < rendered_buffer->numberOfChannels(); ++i) {
       fingerprint::NoiseSamples(

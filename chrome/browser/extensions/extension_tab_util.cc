@@ -433,6 +433,7 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
   tab_object.discarded = tab_lifecycle_unit_external &&
                          tab_lifecycle_unit_external->GetTabState() ==
                              ::mojom::LifecycleUnitState::DISCARDED;
+  // FORK(fix)
   if (tab_object.discarded) {
     // Lifecycle events can reach extensions before WebContents finishes
     // updating its loading state. The discarded state takes precedence.

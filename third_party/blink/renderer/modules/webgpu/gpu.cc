@@ -4,10 +4,10 @@
 
 #include "third_party/blink/renderer/modules/webgpu/gpu.h"
 
-#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"
+#include "third_party/blink/renderer/core/fork/fingerprint_noise.h"  // FORK(fingerprint)
 #include <utility>
 
-#include "base/command_line.h"
+#include "base/command_line.h"  // FORK(fingerprint)
 #include "base/feature_list.h"
 #include "base/metrics/histogram_macros.h"
 #include "base/notreached.h"
@@ -418,6 +418,7 @@ ScriptPromise<IDLNullable<GPUAdapter>> GPU::requestAdapter(
 
   // requestAdapter() never rejects; resolve with null if the embedder has
   // disabled WebGPU for this context.
+  // FORK(fingerprint)
   if (fingerprint::Seed(execution_context, "webgpu") &&
       base::CommandLine::ForCurrentProcess()->HasSwitch(
           "fingerprint-block-webgpu")) {

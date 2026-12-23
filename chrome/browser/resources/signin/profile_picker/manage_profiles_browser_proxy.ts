@@ -64,6 +64,7 @@ export interface ManageProfilesBrowserProxy {
    */
   initializeMainView(): void;
 
+  // FORK(profile_dialog)
   /** Opens the native profile creation dialog on macOS. */
   addProfile(): void;
 
@@ -185,6 +186,7 @@ export class ManageProfilesBrowserProxyImpl {
     chrome.send('mainViewInitialize');
   }
 
+  // FORK(profile_dialog)
   addProfile() {
     chrome.send('addProfile');
   }

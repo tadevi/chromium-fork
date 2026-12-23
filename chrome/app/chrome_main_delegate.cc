@@ -93,6 +93,7 @@
 #include "ui/base/resource/scoped_startup_resource_bundle.h"
 #include "ui/base/ui_base_switches.h"
 #include "ui/webui/buildflags.h"
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC) && !defined(BUILDING_CHROME_RENDERER)
 #include "chrome/browser/fork/motion_ipc/motion_browser_view_spike.h"
 #include "chrome/browser/fork/motion_ipc/motion_ipc.h"
@@ -1285,6 +1286,7 @@ void ChromeMainDelegate::SetupTracing() {
 }
 
 std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC) && !defined(BUILDING_CHROME_RENDERER)
   if (!motion_ipc::InitializeEarly())
     return CHROME_RESULT_CODE_UNSUPPORTED_PARAM;
@@ -1321,6 +1323,7 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
 
 #if !defined(BUILDING_CHROME_RENDERER)
   const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
   // Scripts in background tabs must not wait for the user to activate them.
   if (is_browser && !headless::IsHeadlessMode() &&

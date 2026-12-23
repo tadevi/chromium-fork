@@ -54,6 +54,7 @@ class UrgentPageDiscardingPolicy
 
  private:
   // base::MemoryConsumer:
+  // FORK(motion_ipc)
   void OnUpdateMemoryLimit() override;
   void OnReleaseMemory() override;
 
@@ -100,6 +101,7 @@ class UrgentPageDiscardingPolicy
   // While in a sustained memory pressure state, continue discarding a tab every
   // time the timer fires.
   base::RepeatingTimer sustained_memory_pressure_timer_;
+// FORK(motion_ipc)
 #if BUILDFLAG(IS_MAC)
   base::OneShotTimer critical_pressure_timer_;
 #endif

@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "base/command_line.h"
+#include "base/command_line.h"  // FORK(fingerprint)
 #include "base/containers/span.h"
 #include "base/feature_list.h"
 #include "base/metrics/histogram_functions.h"
@@ -90,6 +90,7 @@ namespace {
 
 constexpr base::TimeDelta kEnumerateDevicesTimeout = base::Seconds(4);
 
+// FORK(fingerprint)
 base::span<const WebMediaDeviceInfo> VisibleMediaDevices(
     base::span<const WebMediaDeviceInfo> devices) {
   if (devices.size() > 1 && base::CommandLine::ForCurrentProcess()->HasSwitch(
@@ -1275,11 +1276,13 @@ void MediaDevices::OnDevicesChanged(
       NOTREACHED();
   }
 
+  // FORK(fingerprint)
   auto& previous = current_device_infos_[static_cast<wtf_size_t>(type)];
   const auto visible_devices = VisibleMediaDevices(device_infos);
   const size_t old_count = previous.size();
   const size_t new_count = visible_devices.size();
 
+  // FORK(fingerprint)
   if (std::ranges::equal(previous, visible_devices,
                          EqualDeviceForDeviceChange)) {
     return;
@@ -1299,6 +1302,7 @@ void MediaDevices::OnDevicesChanged(
                          "{new_device_count=%zu}%s)",
                          type_str, old_count, new_count, suffix));
 
+  // FORK(fingerprint)
   previous.assign(visible_devices);
   if (DomWindow()
           ->GetFrame()
@@ -1398,6 +1402,7 @@ void MediaDevices::FinalizeStartObserving(
   }
 
   current_device_infos_ = enumeration;
+  // FORK(fingerprint)
   for (auto& devices : current_device_infos_) {
     if (VisibleMediaDevices(devices).size() < devices.size()) {
       devices.Shrink(1u);
@@ -1473,6 +1478,7 @@ void MediaDevices::DevicesEnumerated(
        i < static_cast<wtf_size_t>(
                mojom::blink::MediaDeviceType::kNumMediaDeviceTypes);
        ++i) {
+    // FORK(fingerprint)
     // Keep the first ranked, permission-filtered entry and its capabilities.
     // Do not create placeholder hardware or change capture authorization.
     const auto visible_devices = VisibleMediaDevices(enumeration[i]);

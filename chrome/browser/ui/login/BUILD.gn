@@ -51,6 +51,7 @@ source_set("impl") {
     "//ui/base",
     "//ui/gfx",
   ]
+  # FORK(proxy)
   if (is_mac) {
     deps += [ "//chrome/browser/net" ]
   }

@@ -4,7 +4,7 @@
 
 #include "chrome/browser/universal_web_contents_observers.h"
 
-#include "chrome/browser/privacy/fingerprint_settings.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/performance_manager/embedder/performance_manager_registry.h"
 #include "content/public/browser/web_contents.h"

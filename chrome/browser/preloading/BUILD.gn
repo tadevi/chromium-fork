@@ -34,7 +34,7 @@ source_set("impl") {
   deps = [
     ":preloading",
     "//chrome/browser/preloading/prefetch/search_prefetch:field_trial_settings",
-    "//chrome/browser/privacy:fingerprint_settings",
+    "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
     "//chrome/browser/profiles:profile",
     "//chrome/browser/search_engines",
     "//chrome/common:constants",

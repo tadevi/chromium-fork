@@ -438,6 +438,7 @@ source_set("profile") {
     "//build:chromeos_buildflags",
     "//chrome/browser:after_startup_task_utils",
     "//chrome/browser/browsing_data:constants",
+    "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
     "//chrome/common:buildflags",
     "//chrome/common:constants",
     "//components/keyed_service/content",

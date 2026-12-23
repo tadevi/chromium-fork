@@ -2,22 +2,6 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-source_set("fingerprint_settings") {
-  public = [ "fingerprint_settings.h" ]
-  sources = [ "fingerprint_settings.cc" ]
-  public_deps = [
-    "//base",
-    "//net",
-  ]
-  deps = [
-    "//base:i18n",
-    "//chrome/common:constants",
-    "//components/language/core/browser",
-    "//components/prefs",
-    "//url",
-  ]
-}
-
 if (is_android) {
   import("//build/config/android/rules.gni")
   import("//third_party/jni_zero/jni_zero.gni")

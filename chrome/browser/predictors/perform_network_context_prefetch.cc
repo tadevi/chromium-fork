@@ -14,7 +14,7 @@
 #include "chrome/browser/predictors/prefetch_traffic_annotation.h"
 #include "chrome/browser/predictors/resource_prefetch_predictor.h"
 #include "chrome/browser/preloading/preloading_utils.h"
-#include "chrome/browser/privacy/fingerprint_settings.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/language/core/browser/language_prefs.h"

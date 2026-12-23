@@ -28,7 +28,7 @@ source_set("impl") {
     "//chrome/browser/prefetch",
     "//chrome/browser/preloading",
     "//chrome/browser/preloading:prefs",
-    "//chrome/browser/privacy:fingerprint_settings",
+    "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
     "//chrome/browser/profiles:profile",
     "//chrome/browser/search_engines",
     "//components/language/core/browser",

@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "chrome/browser/privacy/fingerprint_settings.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_settings.h"
 
 #include <cmath>
 

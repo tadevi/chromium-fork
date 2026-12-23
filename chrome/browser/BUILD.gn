@@ -1194,7 +1194,7 @@ source_set("core") {
     "//chrome/browser/preloading/prefetch/search_prefetch:field_trial_settings",
     "//chrome/browser/preloading/prerender",
     "//chrome/browser/preloading/search_preload:feature",
-    "//chrome/browser/privacy:fingerprint_settings",
+    "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
     "//chrome/browser/privacy_sandbox:headers",
     "//chrome/browser/private_ai",
     "//chrome/browser/private_verification_tokens",

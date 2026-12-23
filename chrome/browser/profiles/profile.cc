@@ -4,11 +4,8 @@
 
 #include "chrome/browser/profiles/profile.h"
 
-#include <algorithm>
-#include <memory>
 #include <sstream>
 #include <string>
-#include <string_view>
 
 #include "base/check_deref.h"
 #include "base/check_is_test.h"
@@ -26,10 +23,10 @@
 #include "base/trace_event/typed_macros.h"
 #include "base/tracing/protos/chrome_track_event.pbzero.h"
 #include "base/uuid.h"
-#include "base/values.h"
 #include "build/build_config.h"
 #include "build/chromeos_buildflags.h"
 #include "chrome/browser/after_startup_task_utils.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_user_agent.h"  // FORK(fingerprint)
 #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/profiles/profile_selections.h"
@@ -44,7 +41,6 @@
 #include "components/variations/variations.mojom.h"
 #include "components/variations/variations_client.h"
 #include "components/variations/variations_ids_provider.h"
-#include "content/public/browser/browser_context_user_agent.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -126,48 +122,6 @@ bool IsIncognitoCctProfileId(const std::string& profile_id) {
                           base::CompareCase::SENSITIVE);
 }
 #endif
-
-// Freeze the resolved value for the lifetime of this profile so that changes
-// on disk cannot make existing renderers and network contexts disagree.
-class FingerprintUserAgent {
- public:
-  std::optional<std::string> Get(const Profile* profile);
-
- private:
-  bool initialized_ = false;
-  std::optional<std::string> user_agent_;
-};
-
-std::optional<std::string> FingerprintUserAgent::Get(const Profile* profile) {
-  if (initialized_) {
-    return user_agent_;
-  }
-  const PrefService* prefs = profile->GetPrefs();
-  if (!prefs ||
-      prefs->GetInitializationStatus() ==
-          PrefService::INITIALIZATION_STATUS_WAITING ||
-      !prefs->FindPreference(prefs::kFingerprintSettings)) {
-    return std::nullopt;
-  }
-  initialized_ = true;
-  const base::DictValue& settings = prefs->GetDict(prefs::kFingerprintSettings);
-  if (!settings.FindBool("enabled").value_or(false)) {
-    return std::nullopt;
-  }
-  const std::string* configured = settings.FindString("user_agent");
-  if (!configured) {
-    return std::nullopt;
-  }
-  const std::string_view user_agent =
-      base::TrimWhitespaceASCII(*configured, base::TRIM_ALL);
-  if (user_agent.empty() || user_agent.size() > 512 ||
-      !std::ranges::all_of(user_agent,
-                           [](char c) { return c >= ' ' && c <= '~'; })) {
-    return std::nullopt;
-  }
-  user_agent_.emplace(user_agent);
-  return user_agent_;
-}
 
 using perfetto::protos::pbzero::ChromeTrackEvent;
 
@@ -325,11 +279,11 @@ Profile::Profile(const base::FilePath& path, const OTRProfileID* otr_profile_id)
   GetProfileInstances().insert(this);
 #endif  // DCHECK_IS_ON()
 
-  content::SetBrowserContextUserAgentOverrideProvider(
-      this,
-      base::BindRepeating(&FingerprintUserAgent::Get,
-                          base::Owned(std::make_unique<FingerprintUserAgent>()),
-                          base::Unretained(this)));
+  // FORK(fingerprint): per-profile User-Agent override.
+  fingerprint_settings::InstallUserAgentOverride(
+      this, base::BindRepeating(
+                [](const Profile* profile) { return profile->GetPrefs(); },
+                base::Unretained(this)));
   BrowserContextDependencyManager::GetInstance()->MarkBrowserContextLive(this);
 }
 

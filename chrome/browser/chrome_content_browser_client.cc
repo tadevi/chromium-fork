@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "base/rand_util.h"
 #include "base/base_switches.h"
 #include "base/byte_size.h"
 #include "base/check.h"
@@ -108,6 +107,7 @@
 #include "chrome/browser/external_protocol/external_protocol_handler.h"
 #include "chrome/browser/favicon/favicon_utils.h"
 #include "chrome/browser/font_family_cache.h"
+#include "chrome/browser/fork/fingerprint/fingerprint_renderer_switches.h"  // FORK(fingerprint)
 #include "chrome/browser/glic/host/glic_url_loader_throttle.h"
 #include "chrome/browser/glic/host/guest_util.h"
 #include "chrome/browser/glic/public/features.h"
@@ -366,7 +366,7 @@
 #include "content/public/browser/browser_accessibility_state.h"
 #include "content/public/browser/browser_child_process_host.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/browser_context_user_agent.h"
+#include "content/public/browser/browser_context_user_agent.h"  // FORK(fingerprint)
 #include "content/public/browser/browser_main_parts.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -889,75 +889,6 @@ BASE_FEATURE(kSeparateRendererAlpfBucket, base::FEATURE_ENABLED_BY_DEFAULT);
 #endif
 
 namespace {
-
-// Passes the profile's fingerprint settings to its renderers. Settings saved in
-// the profile take precedence over the browser's --fingerprint-* switches.
-void AppendFingerprintSwitches(const base::CommandLine& browser_command_line,
-                               content::RenderProcessHost& process,
-                               base::CommandLine* command_line) {
-  Profile* profile = Profile::FromBrowserContext(process.GetBrowserContext());
-  if (content::GetBrowserContextUserAgentOverride(profile)) {
-    command_line->AppendSwitch("fingerprint-custom-user-agent");
-  }
-  PrefService* prefs = profile->GetPrefs();
-  const base::DictValue& settings =
-      prefs->GetDict(prefs::kFingerprintSettings);
-  const std::optional<bool> enabled = settings.FindBool("enabled");
-  if (!enabled.value_or(
-          browser_command_line.HasSwitch("fingerprint-protection"))) {
-    return;
-  }
-  std::string seed = prefs->GetString(prefs::kFingerprintSeed);
-  if (seed.empty()) {
-    seed = base::NumberToString(base::RandUint64());
-    prefs->SetString(prefs::kFingerprintSeed, seed);
-  }
-  command_line->AppendSwitchASCII("fingerprint-seed", seed);
-
-  if (!enabled) {
-    for (const char* name : {"fingerprint-off", "fingerprint-webgl-vendor",
-                             "fingerprint-webgl-renderer",
-                             "fingerprint-block-webgpu"}) {
-      if (browser_command_line.HasSwitch(name)) {
-        command_line->AppendSwitchASCII(
-            name, browser_command_line.GetSwitchValueASCII(name));
-      }
-    }
-    return;
-  }
-  const auto append_string = [&](const char* key, const char* name) {
-    if (const std::string* value = settings.FindString(key);
-        value && !value->empty()) {
-      command_line->AppendSwitchUTF8(name, *value);
-    }
-  };
-  append_string("off", "fingerprint-off");
-  append_string("vendor", "fingerprint-webgl-vendor");
-  append_string("renderer", "fingerprint-webgl-renderer");
-  append_string("timezone", "fingerprint-timezone");
-  const int screen_width = settings.FindInt("screen_width").value_or(0);
-  const int screen_height = settings.FindInt("screen_height").value_or(0);
-  if (screen_width > 0 && screen_width <= 32768 && screen_height > 0 &&
-      screen_height <= 32768) {
-    command_line->AppendSwitchASCII("fingerprint-screen-width",
-                                    base::NumberToString(screen_width));
-    command_line->AppendSwitchASCII("fingerprint-screen-height",
-                                    base::NumberToString(screen_height));
-  }
-  if (settings.FindBool("block_webgpu").value_or(false)) {
-    command_line->AppendSwitch("fingerprint-block-webgpu");
-  }
-  if (settings.FindBool("limit_media_devices").value_or(false)) {
-    command_line->AppendSwitch("fingerprint-limit-media-devices");
-  }
-  for (const auto& [key, name] :
-       {std::pair{"cores", "fingerprint-cores"},
-        std::pair{"memory", "fingerprint-memory"}}) {
-    if (const int value = settings.FindInt(key).value_or(0); value > 0) {
-      command_line->AppendSwitchASCII(name, base::NumberToString(value));
-    }
-  }
-}
 
 const char kAIManagerUserDataKey[] = "ai_manager";
 
@@ -1844,8 +1775,8 @@ void ChromeContentBrowserClient::RegisterLocalStatePrefs(
 void ChromeContentBrowserClient::RegisterProfilePrefs(
     user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(prefs::kDisable3DAPIs, false);
-  registry->RegisterStringPref(prefs::kFingerprintSeed, std::string());
-  registry->RegisterDictionaryPref(prefs::kFingerprintSettings);
+  // FORK(fingerprint): per-profile fingerprint seed and settings.
+  fingerprint_settings::RegisterProfilePrefs(registry);
   registry->RegisterBooleanPref(prefs::kEnableHyperlinkAuditing, true);
   // Register user prefs for mapping SitePerProcess and IsolateOrigins in
   // user policy in addition to the same named ones in Local State (which are
@@ -3345,7 +3276,12 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
       for (auto& part : extra_parts_) {
         part->AppendExtraRendererCommandLineSwitches(command_line, *process);
       }
-      AppendFingerprintSwitches(browser_command_line, *process, command_line);
+      // FORK(fingerprint): pass the profile's settings to its renderers.
+      fingerprint_settings::AppendRendererSwitches(
+          browser_command_line, process->GetBrowserContext(),
+          *Profile::FromBrowserContext(process->GetBrowserContext())
+               ->GetPrefs(),
+          command_line);
     }
 
 #if BUILDFLAG(IS_CHROMEOS)
@@ -7488,7 +7424,9 @@ void ChromeContentBrowserClient::ConfigureNetworkContextParams(
                                            cert_verifier_creation_params);
   } else {
     // Set default params.
-    network_context_params->user_agent = content::GetBrowserContextUserAgent(context);
+    // FORK(fingerprint): the profile may override the User-Agent.
+    network_context_params->user_agent =
+        content::GetBrowserContextUserAgent(context);
     network_context_params->accept_language =
         std::string(GetApplicationLocale().tag_string());
   }
@@ -7792,7 +7730,8 @@ ChromeContentBrowserClient::CreateLoginDelegate(
       web_contents, browser_context, auth_info, request_id,
       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
       url, response_headers, do_not_prompt_for_login, guest,
-      std::move(auth_required_callback), first_auth_attempt);
+      std::move(auth_required_callback),
+      first_auth_attempt);  // FORK(proxy)
 }
 
 bool ChromeContentBrowserClient::HandleExternalProtocol(

@@ -99,7 +99,7 @@ source_set("impl") {
     "//chrome/browser/preloading:prefs",
     "//chrome/browser/preloading/prefetch/no_state_prefetch",
     "//chrome/browser/preloading/prerender",
-    "//chrome/browser/privacy:fingerprint_settings",
+    "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
     "//chrome/browser/profiles:profile",
     "//chrome/common",
     "//components/embedder_support",

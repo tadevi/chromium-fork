@@ -397,7 +397,7 @@ if (is_mac) {
       "//chrome/browser:browser_process",
       "//chrome/browser/content_settings:content_settings_factory",
       "//chrome/browser/net",
-      "//chrome/browser/privacy:fingerprint_settings",
+      "//chrome/browser/fork/fingerprint",  # FORK(fingerprint)
       "//chrome/browser/profiles:profile",
       "//chrome/browser/profiles:profile_manager",
       "//chrome/browser/profiles:profile_util",

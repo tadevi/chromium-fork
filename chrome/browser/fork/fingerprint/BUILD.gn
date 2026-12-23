@@ -1,0 +1,31 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Fork: per-profile fingerprint protection, browser side. Upstream files only
+# call into this target from lines marked FORK(fingerprint).
+source_set("fingerprint") {
+  public = [
+    "fingerprint_renderer_switches.h",
+    "fingerprint_settings.h",
+    "fingerprint_user_agent.h",
+  ]
+  sources = [
+    "fingerprint_renderer_switches.cc",
+    "fingerprint_settings.cc",
+    "fingerprint_user_agent.cc",
+  ]
+  public_deps = [
+    "//base",
+    "//net",
+  ]
+  deps = [
+    "//base:i18n",
+    "//chrome/common:constants",
+    "//components/language/core/browser",
+    "//components/pref_registry",
+    "//components/prefs",
+    "//content/public/browser",
+    "//url",
+  ]
+}

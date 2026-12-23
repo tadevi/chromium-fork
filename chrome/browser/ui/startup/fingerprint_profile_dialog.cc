@@ -26,7 +26,7 @@
 #include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
-#include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/fork/proxy/profile_http_proxy.h"
 #include "chrome/browser/fork/fingerprint/fingerprint_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"

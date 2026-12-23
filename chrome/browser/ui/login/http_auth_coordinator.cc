@@ -19,7 +19,7 @@
 #include "extensions/buildflags/buildflags.h"
 
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/fork/proxy/profile_http_proxy.h"
 #endif
 
 #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)

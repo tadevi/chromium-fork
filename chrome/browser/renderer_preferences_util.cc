@@ -41,7 +41,7 @@
 
 // FORK(proxy)
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/net/profile_http_proxy.h"
+#include "chrome/browser/fork/proxy/profile_http_proxy.h"
 #endif
 
 #if defined(USE_AURA) && BUILDFLAG(IS_LINUX)

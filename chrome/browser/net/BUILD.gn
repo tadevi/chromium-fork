@@ -114,7 +114,7 @@ source_set("net") {
   if (is_mac) {
     public += [
       "chrome_mojo_proxy_resolver_mac.h",
-      "profile_http_proxy.h",
+      "//chrome/browser/fork/proxy/profile_http_proxy.h",  # FORK(proxy)
     ]
   }
 
@@ -294,7 +294,7 @@ source_set("impl") {
   if (is_mac) {
     sources += [
       "chrome_mojo_proxy_resolver_mac.cc",
-      "profile_http_proxy.cc",
+      "//chrome/browser/fork/proxy/profile_http_proxy.cc",  # FORK(proxy)
     ]
   }
 

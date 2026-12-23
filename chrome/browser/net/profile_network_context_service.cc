@@ -132,6 +132,7 @@
 #endif  // BUILDFLAG(IS_WIN)
 
 #if BUILDFLAG(IS_MAC)
+#include "chrome/browser/fork/proxy/profile_http_proxy.h"  // FORK(proxy)
 #include "net/ssl/client_cert_store_mac.h"
 #endif  // BUILDFLAG(IS_MAC)
 
@@ -1380,6 +1381,13 @@ void ProfileNetworkContextService::ConfigureNetworkContextParamsInternal(
             .value_or(std::vector<net::HostPortPair>());
   }
   // FORK(fingerprint) end
+  // FORK(proxy) begin: logins for the profile's SOCKS5 proxies (macOS only,
+  // like the rest of the per-profile proxy list).
+#if BUILDFLAG(IS_MAC)
+  network_context_params->fork_socks5_logins =
+      profile_http_proxy::Socks5Logins(*profile_->GetPrefs());
+#endif
+  // FORK(proxy) end
 
   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
   if (command_line->HasSwitch(embedder_support::kShortReportingDelay)) {

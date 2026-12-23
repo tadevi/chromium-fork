@@ -19,6 +19,7 @@ one `fork/` directory per layer:
 | `content/browser/fork/` | Their implementations, added to `//content/browser` via `sources.gni` |
 | `components/content_settings/core/browser/fork/` | Fingerprint geolocation default |
 | `services/network/fork/` | Local port blocking |
+| `net/fork/` | SOCKS5 username and password login, added to `//net` via `sources.gni`; tests run in `net_unittests` |
 | `third_party/blink/renderer/core/fork/` | Blink fingerprint helpers, added to core via `build.gni` |
 | `tools/fork/` | `check_fork_markers.py` |
 
@@ -67,6 +68,15 @@ Fingerprint protection: per-profile seed, UA, language, screen, WebGL, audio, ca
 - `chrome/browser/reduce_accept_language/reduce_accept_language_browsertest.cc`
 - `chrome/browser/renderer_preferences_util.cc`
 - `chrome/browser/ui/prefs/pref_watcher.cc`
+- `net/BUILD.gn`
+- `net/http/http_network_session.cc`
+- `net/http/http_network_session.h`
+- `net/socket/connect_job.h`
+- `net/socket/socks_connect_job.cc`
+- `services/network/network_context.cc`
+- `services/network/network_context.h`
+- `services/network/public/mojom/network_context.mojom`
+- `services/network/test/test_network_context.h`
 - `chrome/browser/universal_web_contents_observers.cc`
 - `chrome/common/pref_names.h`
 - `components/content_settings/core/browser/BUILD.gn`
@@ -116,6 +126,7 @@ Per-profile proxy list and proxy authentication.
 
 - `chrome/browser/chrome_content_browser_client.cc`
 - `chrome/browser/net/BUILD.gn`
+- `chrome/browser/net/profile_network_context_service.cc`
 - `chrome/browser/renderer_preferences_util.cc`
 - `chrome/browser/ui/login/BUILD.gn`
 - `chrome/browser/ui/login/http_auth_coordinator.cc`

@@ -21,7 +21,7 @@ The Proxy tab takes one `[scheme://]host:port[:username:password]` per line:
 | --- | --- | --- |
 | `http://` (default) | Yes | Yes |
 | `https://` | Yes | Yes |
-| `socks5://` | Yes | No, Chrome has no SOCKS5 login |
+| `socks5://` | Yes | Yes, up to 255 bytes each |
 
 Chrome uses the first proxy and moves down only when it cannot connect. A
 rejected login or an error page from the proxy does not move to the next line,

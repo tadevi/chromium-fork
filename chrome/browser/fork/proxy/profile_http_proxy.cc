@@ -40,7 +40,9 @@ namespace {
 
 // Chrome's proxy config parser ignores this key. Keeping the credentials in
 // the user proxy dictionary binds them to the endpoint and setting owner;
-// they are not part of the proxy rules sent to the network service.
+// they are not part of the proxy rules sent to the network service. HTTP and
+// HTTPS logins answer proxy auth prompts; SOCKS5 logins go to the network
+// contexts through Socks5Logins().
 // Holds a dictionary from each proxy, spelled as in the proxy rules, to its
 // "username:password". Profiles saved before proxy lists hold the login of
 // their only proxy as a string. Keep the stored key unchanged for those.
@@ -50,8 +52,10 @@ constexpr std::u16string_view kInvalidProxy =
     u"use host:port or host:port:username:password.";
 constexpr std::u16string_view kInvalidScheme =
     u"use http://, https:// or socks5://, or no prefix for HTTP.";
-constexpr std::u16string_view kSocksLogin =
-    u"SOCKS5 proxies with a username and password are not supported.";
+constexpr std::u16string_view kSocksLoginTooLong =
+    u"a SOCKS5 username or password can be at most 255 bytes long.";
+// RFC 1929 sends each length in one byte.
+constexpr size_t kMaxSocksLoginPart = 255;
 constexpr std::u16string_view kDuplicateProxy =
     u"this proxy is already listed.";
 
@@ -163,11 +167,14 @@ base::expected<ParsedProxy, std::u16string_view> ParseLine(
   std::string_view auth;
   if (port_end != std::string_view::npos) {
     auth = port_and_auth.substr(port_end + 1);
-    if (AuthSeparator(auth) == std::string_view::npos) {
+    const size_t separator = AuthSeparator(auth);
+    if (separator == std::string_view::npos) {
       return base::unexpected(kInvalidProxy);
     }
-    if (server.is_socks()) {
-      return base::unexpected(kSocksLogin);
+    if (server.is_socks() && (separator > kMaxSocksLoginPart ||
+                              auth.size() - separator - 1 >
+                                  kMaxSocksLoginPart)) {
+      return base::unexpected(kSocksLoginTooLong);
     }
   }
   return ParsedProxy{net::ProxyServerToProxyUri(server), auth};
@@ -236,6 +243,35 @@ std::u16string Read(const PrefService& prefs) {
   return base::UTF8ToUTF16(text);
 }
 
+base::flat_map<std::string, net::AuthCredentials> Socks5Logins(
+    const PrefService& prefs) {
+  base::flat_map<std::string, net::AuthCredentials> logins;
+  const auto* pref = prefs.FindPreference(proxy_config::prefs::kProxy);
+  if (!pref || !pref->IsUserControlled()) {
+    return logins;
+  }
+  const auto& config = pref->GetValue()->GetDict();
+  for (const auto& proxy : ProfileProxies(config)) {
+    const auto* auth = FindAuth(config, proxy);
+    const auto server =
+        net::ProxyUriToProxyServer(proxy, net::ProxyServer::SCHEME_HTTP);
+    if (!auth || !server.is_valid() ||
+        server.scheme() != net::ProxyServer::SCHEME_SOCKS5) {
+      continue;
+    }
+    const std::string_view text(*auth);
+    const size_t separator = AuthSeparator(text);
+    if (separator == std::string_view::npos) {
+      continue;
+    }
+    logins.insert_or_assign(
+        server.host_port_pair().ToString(),
+        net::AuthCredentials(base::UTF8ToUTF16(text.substr(0, separator)),
+                             base::UTF8ToUTF16(text.substr(separator + 1))));
+  }
+  return logins;
+}
+
 bool IsActive(const PrefService& prefs) {
   const auto* pref = prefs.FindPreference(proxy_config::prefs::kProxy);
   return pref && pref->IsUserControlled() &&
@@ -249,7 +285,8 @@ void Save(Profile& profile, base::DictValue config) {
     const auto& previous_config = previous->GetDict();
     std::vector<url::Origin> origins;
     for (const auto& proxy : ProfileProxies(previous_config)) {
-      if (FindAuth(previous_config, proxy)) {
+      // SOCKS5 logins are not in the HTTP auth cache.
+      if (FindAuth(previous_config, proxy) && !proxy.starts_with("socks")) {
         origins.push_back(url::Origin::Create(
             GURL(proxy.contains("://") ? proxy : "http://" + proxy)));
       }
@@ -268,6 +305,20 @@ void Save(Profile& profile, base::DictValue config) {
     }
   }
   prefs.SetDict(proxy_config::prefs::kProxy, std::move(config));
+
+  // SOCKS5 logins never come back through an auth prompt, so the network
+  // contexts get them now. New contexts get them in their params.
+  const auto update_socks5_logins = [](Profile& updated) {
+    const auto logins = Socks5Logins(*updated.GetPrefs());
+    updated.ForEachLoadedStoragePartition(
+        [&](content::StoragePartition* partition) {
+          partition->GetNetworkContext()->ForkSetSocks5Logins(logins);
+        });
+  };
+  update_socks5_logins(profile);
+  for (Profile* off_the_record : profile.GetAllOffTheRecordProfiles()) {
+    update_socks5_logins(*off_the_record);
+  }
 }
 
 bool MaybeRespondToAuth(

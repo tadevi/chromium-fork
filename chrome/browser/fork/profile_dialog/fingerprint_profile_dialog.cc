@@ -465,7 +465,7 @@ class ProfileDialogContents : public views::View,
       proxy_->SetText(profile_http_proxy::Read(*prefs));
     }
     proxy_->SetPlaceholderText(
-        u"host:port:username:password\nsocks5://host:port");
+        u"host:port:username:password\nsocks5://host:port:username:password");
     proxy_->SetController(this);
     // Lines up with the fields above.
     auto* details = proxy_page->AddChildView(
@@ -478,7 +478,7 @@ class ProfileDialogContents : public views::View,
     add_help(
         u"One proxy per line, or empty for none. Chrome uses the first and "
         u"moves down when it cannot connect. Start a line with https:// or "
-        u"socks5:// for those types; SOCKS5 cannot use a username and "
+        u"socks5:// for those types. Any proxy can have a username and "
         u"password.");
     detect_ = AddButtonRow(details)->AddChildView(
         std::make_unique<views::MdTextButton>(

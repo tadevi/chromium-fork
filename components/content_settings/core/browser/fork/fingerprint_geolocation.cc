@@ -14,7 +14,7 @@
 namespace content_settings {
 
 base::Value ComputeFingerprintGeolocationDefault(
-    const base::Value::Dict& settings) {
+    const base::DictValue& settings) {
   const std::string* location = settings.FindBool("enabled").value_or(false)
                                     ? settings.FindString("location")
                                     : nullptr;

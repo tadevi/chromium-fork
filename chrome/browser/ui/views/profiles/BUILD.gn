@@ -515,6 +515,14 @@ if (is_win || is_mac || is_linux) {
 
     sources = [ "profile_picker_view.cc" ]
 
+    # FORK(profile_dialog) begin
+    sources += [
+      "//chrome/browser/fork/profile_dialog/picker_diagnostics.cc",
+      "//chrome/browser/fork/profile_dialog/picker_diagnostics.h",
+    ]
+
+    # FORK(profile_dialog) end
+
     public_deps = [
       ":profile_management_types",
       ":profile_picker_web_contents_host",
@@ -583,9 +591,9 @@ if (is_win || is_mac || is_linux) {
     if (is_mac) {
       deps += [
         "//chrome/browser:global_keyboard_shortcuts_mac",
+        "//chrome/browser/fork/profile_dialog:fingerprint_profile_dialog",  # FORK(profile_dialog)
         "//chrome/browser/renderer_host:history_swiping_control",
         "//chrome/browser/ui/browser_window",
-        "//chrome/browser/fork/profile_dialog:fingerprint_profile_dialog",  # FORK(profile_dialog)
       ]
     }
 

@@ -11,7 +11,6 @@
 #include "base/check.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
-#include "base/functional/overloaded.h"
 #include "base/strings/utf_string_conversions.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/io_buffer.h"
@@ -59,14 +58,11 @@ std::unique_ptr<StreamSocket> WithSocks5Login(
     return transport;
   }
   // The transport goes to the proxy itself.
-  const HostPortPair proxy = std::visit(
-      base::Overloaded{
-          [](const url::SchemeHostPort& endpoint) {
-            return HostPortPair::FromSchemeHostPort(endpoint);
-          },
-          [](const HostPortPair& endpoint) { return endpoint; },
-      },
-      params.transport_params()->destination());
+  const auto& destination = params.transport_params()->destination();
+  const auto* scheme_host_port = std::get_if<url::SchemeHostPort>(&destination);
+  const HostPortPair proxy =
+      scheme_host_port ? HostPortPair::FromSchemeHostPort(*scheme_host_port)
+                       : std::get<HostPortPair>(destination);
   const AuthCredentials* login = common.fork_socks5_logins->Find(proxy);
   if (!login) {
     return transport;

@@ -18,7 +18,7 @@ inline constexpr char kFingerprintSettingsPref[] = "privacy.fingerprint";
 // the form DefaultProvider stores defaults, or a none value if they impose
 // none. Site exceptions and policy are resolved before this default.
 base::Value ComputeFingerprintGeolocationDefault(
-    const base::Value::Dict& fingerprint_settings);
+    const base::DictValue& fingerprint_settings);
 
 // Returns `overlay` if it applies to `content_type`, otherwise nullptr.
 const base::Value* GetFingerprintGeolocationOverride(

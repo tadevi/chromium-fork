@@ -37,6 +37,8 @@
 #include <ranges>
 #include <utility>
 
+#include "base/auto_reset.h"
+#include "base/logging.h"
 #include "base/memory/ptr_util.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/types/to_address.h"
@@ -45,6 +47,7 @@
 #include "third_party/blink/renderer/platform/fonts/font.h"
 #include "third_party/blink/renderer/platform/fonts/shaping/glyph_bounds_accumulator.h"
 #include "third_party/blink/renderer/platform/fonts/shaping/hb_shim.h"
+#include "third_party/blink/renderer/platform/fonts/shaping/ng_shape_cache.h"
 #include "third_party/blink/renderer/platform/fonts/shaping/shape_result_run.h"
 #include "third_party/blink/renderer/platform/fonts/shaping/shape_result_spacing.h"
 #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
@@ -57,6 +60,10 @@
 namespace blink {
 
 namespace {
+
+#if DCHECK_IS_ON()
+thread_local bool g_report_shape_cache_mismatch = false;
+#endif
 
 #if !BUILDFLAG(IS_APPLE)
 void CopyGlyphIds(const ShapeResultRun::GlyphDataCollection& glyph_data,
@@ -2049,24 +2056,127 @@ const ShapeResult* ShapeResult::CopyAdjustedOffset(
 }
 
 #if DCHECK_IS_ON()
-bool ShapeResult::operator==(const ShapeResult& other) const {
-  if (runs_.size() != other.runs_.size()) {
-    return false;
-  }
+bool ShapeResultsEqualForCacheDiagnostics(const ShapeResult& cached,
+                                          const ShapeResult& fresh) {
+  base::AutoReset<bool> report_mismatch(&g_report_shape_cache_mismatch, true);
+  return cached == fresh;
+}
 
-  for (wtf_size_t i = 0u; i < runs_.size(); ++i) {
-    if (!base::ValuesEquivalent(runs_[i], other.runs_[i])) {
+bool ShapeResult::operator==(const ShapeResult& other) const {
+  const bool equal = [&]() {
+    if (runs_.size() != other.runs_.size()) {
       return false;
     }
+    for (wtf_size_t i = 0u; i < runs_.size(); ++i) {
+      if (!base::ValuesEquivalent(runs_[i], other.runs_[i])) {
+        return false;
+      }
+    }
+    // We don't check `character_position_` or `width_` which can differ
+    // depending if `RecalcCharacterPositions` has been called.
+    return start_index_ == other.start_index_ &&
+           num_characters_ == other.num_characters_ &&
+           direction_ == other.direction_ &&
+           has_vertical_offsets_ == other.has_vertical_offsets_ &&
+           is_applied_spacing_ == other.is_applied_spacing_;
+  }();
+  if (equal || !g_report_shape_cache_mismatch) {
+    return equal;
   }
 
-  // We don't check `character_position_` or `width_` which can differ
-  // depending if `RecalcCharacterPositions` has been called.
-  return start_index_ == other.start_index_ &&
-         num_characters_ == other.num_characters_ &&
-         direction_ == other.direction_ &&
-         has_vertical_offsets_ == other.has_vertical_offsets_ &&
-         is_applied_spacing_ == other.is_applied_spacing_;
+  // Diagnostics are emitted only while evaluating the cache assertion, never
+  // for ordinary equality comparisons. Do not log text or underlying values.
+  StringBuilder output;
+  output.Append("shape_cache_mismatch");
+  auto flag = [&](const char* label, bool value) {
+    output.Append(' ');
+    output.Append(String::FromUtf8(label));
+    output.Append('=');
+    output.Append(value ? '1' : '0');
+  };
+  flag("result.run_count", runs_.size() != other.runs_.size());
+  flag("result.start_index", start_index_ != other.start_index_);
+  flag("result.character_count", num_characters_ != other.num_characters_);
+  flag("result.direction", direction_ != other.direction_);
+  flag("result.vertical_offsets",
+       has_vertical_offsets_ != other.has_vertical_offsets_);
+  flag("result.applied_spacing",
+       is_applied_spacing_ != other.is_applied_spacing_);
+
+  // Only mismatching runs are reported. Bound output even for malformed
+  // results; the first mismatching run is always included. No underlying values
+  // are logged.
+  unsigned reported_runs = 0;
+  for (wtf_size_t i = 0; i < std::min(runs_.size(), other.runs_.size()); ++i) {
+    const auto* a = runs_[i].Get();
+    const auto* b = other.runs_[i].Get();
+    if (base::ValuesEquivalent(a, b)) {
+      continue;
+    }
+    if (reported_runs++ == 16) {
+      flag("runs_truncated", true);
+      break;
+    }
+    output.Append(" run[");
+    output.AppendNumber(i);
+    output.Append(']');
+    flag("run.presence", !!a != !!b);
+    if (!a || !b) {
+      continue;
+    }
+    flag("run.font", a->font_data_ != b->font_data_);
+    flag("run.start_index", a->start_index_ != b->start_index_);
+    flag("run.character_count", a->num_characters_ != b->num_characters_);
+    flag("run.width", a->width_ != b->width_);
+    const bool scripts_equivalent =
+        a->script_ == b->script_ ||
+        (a->script_ == HB_SCRIPT_COMMON && b->script_ == HB_SCRIPT_LATIN) ||
+        (a->script_ == HB_SCRIPT_LATIN && b->script_ == HB_SCRIPT_COMMON);
+    flag("run.script", !scripts_equivalent);
+    flag("run.direction", a->hb_direction_ != b->hb_direction_);
+    flag("run.canvas_rotation", a->canvas_rotation_ != b->canvas_rotation_);
+    const auto& ag = a->glyph_data_;
+    const auto& bg = b->glyph_data_;
+    flag("glyph_data", !(ag == bg));
+    flag("compact.cached", ag.IsCompact());
+    flag("compact.fresh", bg.IsCompact());
+    flag("glyph_count", ag.size() != bg.size());
+    if (ag.IsCompact() && bg.IsCompact()) {
+      flag("compact.advance", ag.CompactAdvance() != bg.CompactAdvance());
+      flag("compact.direction", ag.IsCompactRtl() != bg.IsCompactRtl());
+    }
+    bool glyph_id = false;
+    bool character_index = false;
+    bool break_flags = false;
+    bool advance = false;
+    for (wtf_size_t j = 0; j < std::min(ag.size(), bg.size()); ++j) {
+      const auto av = ag.GlyphAt(j);
+      const auto bv = bg.GlyphAt(j);
+      glyph_id |= av.glyph != bv.glyph;
+      character_index |= av.character_index != bv.character_index;
+      break_flags |= av.unsafe_to_break_before != bv.unsafe_to_break_before;
+      advance |= av.advance != bv.advance;
+    }
+    flag("glyph.id", glyph_id);
+    flag("glyph.character_index", character_index);
+    flag("glyph.break_flags", break_flags);
+    flag("glyph.advance", advance);
+    flag("offset.storage", !ag.OffsetsEqualForDiagnostics(bg));
+    flag("offset.presence", ag.HasNonZeroOffsets() != bg.HasNonZeroOffsets());
+    const auto ao = ag.Offsets();
+    const auto bo = bg.Offsets();
+    flag("offset.count", ao.size() != bo.size());
+    bool offset_x = false;
+    bool offset_y = false;
+    for (wtf_size_t j = 0; j < std::min(ao.size(), bo.size()); ++j) {
+      offset_x |= ao[j].x() != bo[j].x();
+      offset_y |= ao[j].y() != bo[j].y();
+    }
+    flag("offset.x", offset_x);
+    flag("offset.y", offset_y);
+  }
+  LOG(ERROR) << output.ToString().Utf8();
+  return false;
 }
 
 void ShapeResult::CheckConsistency() const {

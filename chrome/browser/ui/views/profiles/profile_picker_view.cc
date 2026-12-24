@@ -23,6 +23,7 @@
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/feature_engagement/tracker_factory.h"
+#include "chrome/browser/fork/profile_dialog/picker_diagnostics.h"  // FORK(profile_dialog)
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
 #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
@@ -449,6 +450,8 @@ void ProfilePickerView::ShowScreenInPickerContents(
 }
 
 void ProfilePickerView::Clear() {
+  LOG(WARNING) << "[MotionBrowserPicker] clear state="
+               << state_;  // FORK(profile_dialog)
   TRACE_EVENT1("browser,startup", "ProfilePickerView::Clear", "state", state_);
   if (state_ == kClosing) {
     return;
@@ -639,6 +642,8 @@ ProfilePickerView::ProfilePickerView(ProfilePicker::Params&& params)
 }
 
 ProfilePickerView::~ProfilePickerView() {
+  LOG(WARNING) << "[MotionBrowserPicker] view-destroyed state="
+               << state_;  // FORK(profile_dialog)
   ResetModalDialogHost();
   if (contents_) {
     contents_->SetDelegate(nullptr);
@@ -659,6 +664,8 @@ bool ProfilePickerView::MaybeReopen(ProfilePicker::Params& params) {
 }
 
 void ProfilePickerView::Display() {
+  LOG(WARNING) << "[MotionBrowserPicker] display state="
+               << state_;  // FORK(profile_dialog)
   CHECK_NE(state_, kClosing, base::NotFatalUntil::M162);
   TRACE_EVENT2("browser,startup", "ProfilePickerView::Display", "entry_point",
                params_.entry_point(), "state", state_);
@@ -700,6 +707,10 @@ void ProfilePickerView::Init(Profile* picker_profile) {
       (picker_profile ? picker_profile->GetPath().AsUTF8Unsafe() : ""));
   contents_ = content::WebContents::Create(
       content::WebContents::CreateParams(picker_profile));
+  // FORK(profile_dialog) begin
+  picker_diagnostics_ =
+      profile_dialog::CreatePickerDiagnostics(contents_.get());
+  // FORK(profile_dialog) end
   contents_->SetDelegate(this);
   SetAcceleratorHandling(
       views::WebContentsAcceleratorHandling::kProcessBeforeRenderer);
@@ -752,6 +763,8 @@ void ProfilePickerView::Init(Profile* picker_profile) {
 }
 
 void ProfilePickerView::FinishInit() {
+  LOG(WARNING) << "[MotionBrowserPicker] finish-init state="
+               << state_;  // FORK(profile_dialog)
   CHECK_EQ(kInitializing, state_, base::NotFatalUntil::M162);
   state_ = kDisplayed;
 
@@ -829,6 +842,8 @@ void ProfilePickerView::OnWidgetMove() {
 }
 
 void ProfilePickerView::WindowClosing() {
+  LOG(WARNING) << "[MotionBrowserPicker] window-closing state="
+               << state_;  // FORK(profile_dialog)
   ResetModalDialogHost();
 
   // If a profile is locked, it might have been loaded and it's first browser

@@ -54,6 +54,13 @@
 
 namespace blink {
 
+#if DCHECK_IS_ON()
+// Same equality predicate, with boolean-only diagnostics scoped to this check.
+PLATFORM_EXPORT bool ShapeResultsEqualForCacheDiagnostics(
+    const ShapeResult& cached,
+    const ShapeResult& fresh);
+#endif
+
 // The `can_cache` flag is used to indicate if this shape-result can be
 // inserted into the cache.
 // In certain circumstances the shape call isn't guaranteed to be idempotent,
@@ -82,13 +89,15 @@ struct ShapeCacheKey {
                 wtf_size_t end_offset,
                 const AtomicString& locale,
                 base::span<const FontFeatureRange> font_features,
-                TextDirection direction)
+                TextDirection direction,
+                float specified_size)
       : text_(text),
         start_offset_(start_offset),
         end_offset_(end_offset),
         locale_(locale),
         font_features_(font_features),
-        direction_(direction) {
+        direction_(direction),
+        specified_size_(specified_size) {
     DCHECK_NE(text_, g_empty_string);
   }
 
@@ -103,6 +112,7 @@ struct ShapeCacheKey {
     AddIntToHash(hash, locale_ ? blink::GetHash(locale_) : 0);
     AddIntToHash(hash, HashMemory32(base::as_byte_span(font_features_)));
     AddIntToHash(hash, static_cast<uint32_t>(direction_));
+    AddFloatToHash(hash, specified_size_);
     return hash;
   }
 
@@ -110,7 +120,8 @@ struct ShapeCacheKey {
     return text_ == other.text_ && start_offset_ == other.start_offset_ &&
            end_offset_ == other.end_offset_ && locale_ == other.locale_ &&
            font_features_ == other.font_features_ &&
-           direction_ == other.direction_;
+           direction_ == other.direction_ &&
+           FloatEqualForHash(specified_size_, other.specified_size_);
   }
 
   const String& GetText() const { return text_; }
@@ -137,6 +148,9 @@ struct ShapeCacheKey {
   AtomicString locale_;
   Vector<FontFeatureRange, 1> font_features_;
   TextDirection direction_ = TextDirection::kLtr;
+  // AAT tracking uses the specified size (hb_font_set_ptem), which can differ
+  // even when the computed size and the owning SimpleFontData are identical.
+  float specified_size_ = 0;
 };
 
 template <>
@@ -255,7 +269,10 @@ class NGShapeCache : public GarbageCollected<NGShapeCache>,
       // The shape-result call might try and reuse previous shape-results, we
       // can't check for equality in this case.
       if (can_cache_other) {
-        DCHECK_EQ(*cached_result, *other_shape_result);
+        // Preserve the equality check without DCHECK_EQ's unsanitized glyph
+        // dump. Diagnostics contain field-mismatch flags, never shaped text.
+        DCHECK(ShapeResultsEqualForCacheDiagnostics(*cached_result,
+                                                    *other_shape_result));
       }
 #endif
       return cached_result;

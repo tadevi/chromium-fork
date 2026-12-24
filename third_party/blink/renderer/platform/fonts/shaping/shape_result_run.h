@@ -546,9 +546,14 @@ struct PLATFORM_EXPORT ShapeResultRun final
     }
 
 #if DCHECK_IS_ON()
+    bool OffsetsEqualForDiagnostics(const GlyphDataCollection& other) const {
+      return base::ValuesEquivalent(OffsetsVector(), other.OffsetsVector());
+    }
+
     bool operator==(const GlyphDataCollection& other) const {
-      if (!base::ValuesEquivalent(OffsetsVector(), other.OffsetsVector()) ||
-          !base::ValuesEquivalent(Graphemes(), other.Graphemes())) {
+      // Grapheme data is populated lazily (e.g. by hit-testing), so it is not
+      // part of the shaping result being compared.
+      if (!base::ValuesEquivalent(OffsetsVector(), other.OffsetsVector())) {
         return false;
       }
       if (IsCompact() && other.IsCompact()) {

@@ -43,6 +43,56 @@ It compares HEAD with its merge-base on `origin/main` (pass `--base <commit>`
 to choose another) and lists every hunk in an upstream file that has no
 marker.
 
+## Profile picker white-window diagnostics
+
+Rebuild Chromium (including the picker WebUI resources) after these source
+changes; an existing binary will not emit the new diagnostics. No behavior fix
+is included. For a manual reproduction, quit any previous disposable instance,
+then run the built executable directly from a terminal, not through `open`:
+
+```sh
+PICKER_DATA=$(mktemp -d "${TMPDIR:-/tmp}/motion-picker.XXXXXX")
+"/path/to/MotionBrowser.app/Contents/MacOS/MotionBrowser" \
+  --user-data-dir="$PICKER_DATA" --enable-logging=stderr \
+  2>&1 | tee /tmp/motion-picker-diagnostic.log
+```
+
+Substitute the actual app/executable path. Use only this fresh disposable data
+directory, create dummy local profiles if needed, and open the profile picker
+from the browser's profile menu (Manage profiles). Close/reopen the picker and
+immediately click a card's ellipsis. Never substitute a real user-data directory
+or copy real profiles. Nothing here launches the app automatically.
+Delete the disposable data/log
+manually when finished. Other Chromium log lines may contain private data;
+review before sharing, and share only `[MotionBrowserPicker]` lines.
+
+The prefix appears as browser `LOG(WARNING)` on stderr, including strictly
+allowlisted main-frame console diagnostics from `chrome://profile-picker`:
+
+- `display`, `finish-init`, `clear`, `window-closing`, `view-destroyed` show
+  lifecycle (`state`: 0 not started, 1 initializing, 2 displayed, 3 closing).
+- `primary-frame-live` maps renderer `child_id` to OS `pid` only after a live
+  primary frame exists. `renderer-exited` records that mapping with numeric
+  termination `status` and platform `exit_code`; `primary-renderer-gone` confirms
+  loss of the primary renderer. Interpret statuses with `base/process/kill.h`.
+- `navigation-finished` records only a fixed category (`webui`, `web`, `about`,
+  `other`), commit/error flags and numeric network error, never the URL.
+- `menu before-showAt` / `after-showAt` bracket the native-dialog/menu open
+  call. `showAt-threw` means it threw (exception text is not logged or swallowed).
+  `raf` and independent `timer-100ms` show subsequent renderer scheduling, not
+  proof that pixels reached the screen. Missing callbacks alone do not prove a
+  crash; correlate renderer exit and lifecycle logs. `anchor_ok` / `dialog_ok`
+  mean finite coordinates and positive width/height; `dialog_open` and
+  `connected` are booleans. No geometry values or profile identifiers are logged.
+- `gpu-process-crashed` is a global GPU crash notification observed only while
+  picker contents diagnostics exist. Timestamp proximity is correlation, not
+  evidence that the picker caused the crash. It has no GPU PID or exit code.
+
+Only fixed menu phases and four literal 0/1 fields, with an exact prefix and
+length cap, are forwarded; arbitrary console text, sources, stacks, account
+names, paths, seeds, tokens and command-line arguments are not forwarded.
+Diagnostics are picker-scoped, not generic action-menu/per-frame tracing.
+
 ## Upstream files with hooks
 
 ### fingerprint

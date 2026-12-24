@@ -179,7 +179,8 @@ class ReusingTextShaper final {
               shaper_.GetText(), start_item.StartOffset(), end_offset,
               locale ? locale->LocaleString() : g_null_atom,
               fallback_list->GetFontFeatures(font.GetFontDescription()),
-              start_item.Direction()),
+              start_item.Direction(),
+              font.GetFontDescription().SpecifiedSize()),
           primary_font_data->is_generic_family_or_last_resort, ShapeFunc);
     }
     return ShapeFunc().shape_result;

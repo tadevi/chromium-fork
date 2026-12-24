@@ -9,6 +9,7 @@
 #include "net/base/ip_address.h"
 #include "net/base/url_util.h"
 #include "services/network/public/cpp/ip_address_space_util.h"
+#include "services/network/public/mojom/ip_address_space.mojom.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 #include "url/scheme_host_port.h"

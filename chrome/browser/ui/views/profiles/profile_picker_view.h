@@ -45,6 +45,12 @@ class RenderFrameHost;
 class WebContents;
 }  // namespace content
 
+// FORK(profile_dialog) begin
+namespace profile_dialog {
+class PickerDiagnostics;
+}  // namespace profile_dialog
+// FORK(profile_dialog) end
+
 namespace gfx {
 class Rect;
 }  // namespace gfx
@@ -292,6 +298,9 @@ class ProfilePickerView
   // The web contents backed by the picker profile (mostly the system profile).
   // This is used for displaying the WebUI pages.
   std::unique_ptr<content::WebContents> contents_;
+
+  // FORK(profile_dialog): destroyed before the observed picker contents.
+  std::unique_ptr<profile_dialog::PickerDiagnostics> picker_diagnostics_;
 
   // Observer used for implementing screen switching. Non-null only shorty
   // after switching a screen. Must be below all WebContents instances so that

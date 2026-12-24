@@ -164,10 +164,44 @@ export class ProfileCardMenuElement extends ProfileCardMenuElementBase {
   protected onMoreActionsButtonClick_(e: Event) {
     e.stopPropagation();
     e.preventDefault();
-    this.$.actionMenu.showAt(this.$.moreActionsButton);
+    // FORK(profile_dialog) begin
+    this.logMenuDiagnostic_('before-showAt');
+    try {
+      this.$.actionMenu.showAt(this.$.moreActionsButton);
+    } catch (error) {
+      // Do not log exception text: it can contain private data.
+      this.logMenuDiagnostic_('showAt-threw');
+      throw error;
+    }
+    this.logMenuDiagnostic_('after-showAt');
+    requestAnimationFrame(() => this.logMenuDiagnostic_('raf'));
+    setTimeout(() => this.logMenuDiagnostic_('timer-100ms'), 100);
+    // FORK(profile_dialog) end
     chrome.metricsPrivate.recordUserAction(
         'ProfilePicker_ThreeDottedMenuClicked');
   }
+
+  // FORK(profile_dialog) begin
+  private logMenuDiagnostic_(
+      phase: 'before-showAt'|'after-showAt'|'showAt-threw'|'raf'|
+      'timer-100ms') {
+    const boundsOk = (element: Element|null|undefined): number => {
+      const rect = element?.getBoundingClientRect();
+      return Number(
+          !!rect &&
+          [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) &&
+          rect.width > 0 && rect.height > 0);
+    };
+    const dialog = this.$.actionMenu.shadowRoot?.querySelector('dialog');
+    // Fixed vocabulary and booleans only; mirrored by the browser allowlist.
+    console.warn(
+        `[MotionBrowserPicker] menu ${phase} ` +
+        `anchor_ok=${boundsOk(this.$.moreActionsButton)} ` +
+        `dialog_ok=${boundsOk(dialog)} ` +
+        `dialog_open=${Number(!!dialog?.open)} ` +
+        `connected=${Number(this.isConnected)}`);
+  }
+  // FORK(profile_dialog) end
 
   protected onRemoveButtonClick_(e: Event) {
     e.stopPropagation();
